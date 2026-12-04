@@ -1,0 +1,3191 @@
+diff --git dist/game/config/IllusoryEquipment.ini dist/game/config/IllusoryEquipment.ini
+--- dist/game/config/IllusoryEquipment.ini
++++ dist/game/config/IllusoryEquipment.ini
+@@ -6,7 +6,7 @@
+ 
+ 
+ # Enable the Illusory Equipment Event.
+-Enabled = False
++Enabled = True
+ 
+ # Illusory Equipment Event Start Date
+ # Start date is set in global variables when you start the server with event enabled
+
+diff --git dist/game/data/scripts/handlers/EffectMasterHandler.java dist/game/data/scripts/handlers/EffectMasterHandler.java
+--- dist/game/data/scripts/handlers/EffectMasterHandler.java
++++ dist/game/data/scripts/handlers/EffectMasterHandler.java
+@@ -230,6 +230,7 @@
+ 		EffectHandler.getInstance().registerHandler("HpRegen", HpRegen::new);
+ 		EffectHandler.getInstance().registerHandler("HpToOwner", HpToOwner::new);
+ 		EffectHandler.getInstance().registerHandler("Ignition", Ignition::new);
++		EffectHandler.getInstance().registerHandler("IllusoryPoints", IllusoryPoints::new);
+ 		EffectHandler.getInstance().registerHandler("IgnoreDeath", IgnoreDeath::new);
+ 		EffectHandler.getInstance().registerHandler("IgnoreReduceDamage", IgnoreReduceDamage::new);
+ 		EffectHandler.getInstance().registerHandler("ImmobileDamageBonus", ImmobileDamageBonus::new);
+
+diff --git dist/game/data/scripts/handlers/skill/effects/IllusoryPoints.java dist/game/data/scripts/handlers/skill/effects/IllusoryPoints.java
+--- /dev/null
++++ dist/game/data/scripts/handlers/skill/effects/IllusoryPoints.java
+@@ -0,0 +1,133 @@
++/*
++ * Copyright (c) 2013 L2jMobius
++ * 
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ * 
++ * The above copyright notice and this permission notice shall be
++ * included in all copies or substantial portions of the Software.
++ * 
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
++ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
++ * IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
++ */
++package handlers.skill.effects;
++
++import org.l2jmobius.gameserver.config.IllusoryEquipmentConfig;
++import org.l2jmobius.gameserver.entity.actor.Creature;
++import org.l2jmobius.gameserver.entity.actor.Player;
++import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
++import org.l2jmobius.gameserver.entity.item.instance.Item;
++import org.l2jmobius.gameserver.mechanics.effects.AbstractEffect;
++import org.l2jmobius.gameserver.mechanics.skill.Skill;
++import org.l2jmobius.gameserver.mechanics.variables.PlayerVariables;
++import org.l2jmobius.gameserver.network.SystemMessageId;
++import org.l2jmobius.gameserver.network.serverpackets.SystemMessage;
++import org.l2jmobius.gameserver.network.serverpackets.virtualItem.ExVirtualItemSystem;
++import org.l2jmobius.gameserver.network.serverpackets.virtualItem.ExVirtualItemSystemBaseInfo;
++import org.l2jmobius.gameserver.network.serverpackets.virtualItem.ExVirtualItemSystemPointInfo;
++import org.l2jmobius.gameserver.util.StatSet;
++
++/**
++ * Adds Illusory Equipment points up to {@link IllusoryEquipmentConfig#ILLUSORY_EQUIPMENT_EVENT_POINTS_LIMIT}.
++ * @author Notorion
++ * @since 2026-12-01
++ */
++public class IllusoryPoints extends AbstractEffect
++{
++	private final int _amount;
++	
++	public IllusoryPoints(StatSet params)
++	{
++		_amount = params.getInt("amount", 0);
++	}
++	
++	@Override
++	public boolean isInstant()
++	{
++		return true;
++	}
++	
++	@Override
++	public boolean canStart(Creature effector, Creature effected, Skill skill)
++	{
++		if (!IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_ENABLED || (effected == null) || !effected.isPlayer())
++		{
++			return false;
++		}
++		
++		final Player player = effected.asPlayer();
++		final int limit = ExVirtualItemSystem.getPointCap(player);
++		if (limit <= 0)
++		{
++			return false;
++		}
++		
++		if ((skill != null) && (skill.getId() == 29672))
++		{
++			return true;
++		}
++		
++		final int acquired = player.getVariables().getInt(PlayerVariables.ILLUSORY_POINTS_ACQUIRED, 0);
++		if (acquired >= limit)
++		{
++			return false;
++		}
++		
++		return true;
++	}
++	
++	@Override
++	public void instant(Creature effector, Creature effected, Skill skill, Item item)
++	{
++		if ((effected == null) || !effected.isPlayer() || (_amount <= 0))
++		{
++			return;
++		}
++		
++		final Player player = effected.asPlayer();
++		final int limit = ExVirtualItemSystem.getPointCap(player);
++		if (limit <= 0)
++		{
++			return;
++		}
++		
++		if ((skill != null) && (skill.getId() == 29672))
++		{
++			if (item != null)
++			{
++				player.destroyItem(ItemProcessType.DESTROY, item, 1, player, true);
++			}
++			final int bonus = player.getVariables().getInt("ILLUSORY_POINTS_BONUS", 0) + _amount;
++			player.getVariables().set("ILLUSORY_POINTS_BONUS", bonus);
++			player.sendPacket(new ExVirtualItemSystemBaseInfo(player));
++			player.sendPacket(new ExVirtualItemSystemPointInfo(player, 0));
++			return;
++		}
++		
++		final int current = player.getVariables().getInt(PlayerVariables.ILLUSORY_POINTS_ACQUIRED, 0);
++		final int updated = Math.min(limit, current + _amount);
++		final int diff = updated - current;
++		if (diff <= 0)
++		{
++			return;
++		}
++		
++		if (item != null)
++		{
++			player.destroyItem(ItemProcessType.DESTROY, item, 1, player, true);
++		}
++		
++		player.getVariables().set(PlayerVariables.ILLUSORY_POINTS_ACQUIRED, updated);
++		player.sendPacket(new SystemMessage(SystemMessageId.ILLUSORY_EQUIPMENT_POINTS_RECEIVED_S1).addInt(diff));
++		player.sendPacket(new ExVirtualItemSystemBaseInfo(player));
++		player.sendPacket(new ExVirtualItemSystemPointInfo(player, diff));
++	}
++}
+diff --git dist/game/data/stats/items/60700-60799.xml dist/game/data/stats/items/60700-60799.xml
+--- dist/game/data/stats/items/60700-60799.xml
++++ dist/game/data/stats/items/60700-60799.xml
+@@ -1986,6 +1986,7 @@
+ 		<set name="icon" val="BranchIcon.icon.g_ev_virtual_point_i00" />
+ 		<set name="immediate_effect" val="true" />
+ 		<set name="material" val="PAPER" />
++		<set name="is_stackable" val="true" />
+ 	</item>
+ 	<item id="60794" name="Attendance Mileage (Time-limited)" type="EtcItem">
+ 		<!-- A mark of gratitude given to adventurers who continue playing this game. Allows you to get favorite items through the craft system. -->
+
+diff --git dist/game/data/stats/items/60900-60999.xml dist/game/data/stats/items/60900-60999.xml
+--- dist/game/data/stats/items/60900-60999.xml
++++ dist/game/data/stats/items/60900-60999.xml
+@@ -211,6 +211,10 @@
+ 		<set name="is_dropable" val="false" />
+ 		<set name="is_sellable" val="false" />
+ 		<set name="is_stackable" val="true" />
++		<set name="handler" val="ItemSkills" />
++		<skills>
++			<skill id="29687" level="1" /> <!-- Illusory Equipment Points - 30 -->
++		</skills>
+ 	</item>
+ 	<item id="60910" name="+10 Artifact Craft Coupon" type="EtcItem">
+ 		<!-- Required for making +10 artifact through the special craft. -->
+
+diff --git dist/game/data/stats/skills/29600-29699.xml dist/game/data/stats/skills/29600-29699.xml
+--- dist/game/data/stats/skills/29600-29699.xml
++++ dist/game/data/stats/skills/29600-29699.xml
+@@ -703,7 +703,11 @@
+ 		<!-- Level 9: Acquired XP/ SP +9% -->
+ 		<!-- Level 10: Acquired XP/ SP +10% -->
+ 		<icon>icon.skilltransform4</icon>
+-		<operateType>P</operateType>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
++		<isMagic>4</isMagic>
+ 		<magicCriticalRate>5</magicCriticalRate>
+ 		<magicLevel>80</magicLevel>
+ 		<effects>
+@@ -749,7 +753,11 @@
+ 		<!-- Level 9: Weapon P./ M. Atk. +45. -->
+ 		<!-- Level 10: Weapon P./ M. Atk. +50. -->
+ 		<icon>icon.skilltransform2</icon>
+-		<operateType>P</operateType>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
++		<isMagic>4</isMagic>
+ 		<effects>
+ 			<effect name="WeaponBonusPhysicalAttack">
+ 				<amount>
+@@ -793,7 +801,11 @@
+ 		<!-- Level 9: P./ M. Def. +9%. -->
+ 		<!-- Level 10: P./ M. Def. +10%. -->
+ 		<icon>icon.skilltransform1</icon>
+-		<operateType>P</operateType>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
++		<isMagic>4</isMagic>
+ 		<effects>
+ 			<effect name="PhysicalDefence">
+ 				<amount>
+@@ -834,7 +846,11 @@
+ 		<!-- Level 4: All stats +2 -->
+ 		<!-- Level 5: All stats +3 -->
+ 		<icon>icon.skilltransform3</icon>
+-		<operateType>P</operateType>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
++		<isMagic>4</isMagic>
+ 		<effects>
+ 			<effect name="StatUp">
+ 				<amount>
+@@ -1618,12 +1634,28 @@
+ 	<skill id="29671" toLevel="1" name="Illusory Equipment Points - 10">
+ 		<icon>icon.skill0000</icon>
+ 		<operateType>A1</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<hitTime>1000</hitTime>
+ 		<reuseDelay>1000</reuseDelay>
++		<effects>
++			<effect name="IllusoryPoints">
++				<amount>10</amount>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29672" toLevel="1" name="Illusory Equipment Points Coupon">
+ 		<icon>icon.skill0000</icon>
+ 		<operateType>A1</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<hitTime>1000</hitTime>
+ 		<reuseDelay>1000</reuseDelay>
++		<effects>
++			<effect name="IllusoryPoints">
++				<amount>100</amount>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29673" toLevel="7" name="Illusory Might: Kain's Soul Crystal - Lv. 1">
+ 		<!-- Level 1: P. Atk. +2%. Required level: 1-115. -->
+@@ -1634,10 +1666,55 @@
+ 		<!-- Level 6: P. Atk. +7%, PvP damage +5%. Required level: 1-115. -->
+ 		<!-- Level 7: P. Atk. +8%, PvP damage +5%. Required level: 1-115. -->
+ 		<icon>icon.ensoul_big_p</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="PhysicalAttack">
++				<amount>
++					<value level="1">2</value>
++					<value level="2">3</value>
++					<value level="3">4</value>
++					<value level="4">5</value>
++					<value level="5">6</value>
++					<value level="6">7</value>
++					<value level="7">8</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvpPhysicalAttackDamageBonus">
++				<amount>
++					<value level="1">0</value>
++					<value level="2">0</value>
++					<value level="3">5</value>
++					<value level="4">5</value>
++					<value level="5">5</value>
++					<value level="6">5</value>
++					<value level="7">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvpPhysicalSkillDamageBonus">
++				<amount>
++					<value level="1">0</value>
++					<value level="2">0</value>
++					<value level="3">5</value>
++					<value level="4">5</value>
++					<value level="5">5</value>
++					<value level="6">5</value>
++					<value level="7">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29674" toLevel="7" name="Illusory Fire: Kain's Soul Crystal - Lv. 1">
+ 		<!-- Level 1: P. Skill Critical Damage +6%. Required level: 1-115. -->
+@@ -1648,10 +1725,55 @@
+ 		<!-- Level 6: P. Skill Critical Damage +11%, PvP damage +5%. Required level: 1-115. -->
+ 		<!-- Level 7: P. Skill Critical Damage +12%, PvP damage +5%. Required level: 1-115. -->
+ 		<icon>icon.ensoul_big_p</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="PhysicalSkillCriticalDamage">
++				<amount>
++					<value level="1">6</value>
++					<value level="2">7</value>
++					<value level="3">8</value>
++					<value level="4">9</value>
++					<value level="5">10</value>
++					<value level="6">11</value>
++					<value level="7">12</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvpPhysicalAttackDamageBonus">
++				<amount>
++					<value level="1">0</value>
++					<value level="2">0</value>
++					<value level="3">5</value>
++					<value level="4">5</value>
++					<value level="5">5</value>
++					<value level="6">5</value>
++					<value level="7">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvpPhysicalSkillDamageBonus">
++				<amount>
++					<value level="1">0</value>
++					<value level="2">0</value>
++					<value level="3">5</value>
++					<value level="4">5</value>
++					<value level="5">5</value>
++					<value level="6">5</value>
++					<value level="7">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29675" toLevel="7" name="Illusory Empower: Mermoden's Soul Crystal - Lv. 1">
+ 		<!-- Level 1: M. Atk. +2%. Required level: 1-115. -->
+@@ -1662,10 +1784,43 @@
+ 		<!-- Level 6: M. Atk. +7%, PvP damage +5%. Required level: 1-115. -->
+ 		<!-- Level 7: M. Atk. +8%, PvP damage +5%. Required level: 1-115. -->
+ 		<icon>icon.ensoul_big_m</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="MagicalAttack">
++				<amount>
++					<value level="1">2</value>
++					<value level="2">3</value>
++					<value level="3">4</value>
++					<value level="4">5</value>
++					<value level="5">6</value>
++					<value level="6">7</value>
++					<value level="7">8</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvpMagicalSkillDamageBonus">
++				<amount>
++					<value level="1">0</value>
++					<value level="2">0</value>
++					<value level="3">5</value>
++					<value level="4">5</value>
++					<value level="5">5</value>
++					<value level="6">5</value>
++					<value level="7">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29676" toLevel="7" name="Illusory Mystic: Mermoden's Soul Crystal - Lv. 1">
+ 		<!-- Level 1: M. Skill Critical Damage +3%. Required level: 1-115. -->
+@@ -1676,10 +1831,43 @@
+ 		<!-- Level 6: M. Skill Critical Damage +8%, PvP damage +5%. Required level: 1-115. -->
+ 		<!-- Level 7: M. Skill Critical Damage +9%, PvP damage +5%. Required level: 1-115. -->
+ 		<icon>icon.ensoul_big_m</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="MagicCriticalDamage">
++				<amount>
++					<value level="1">3</value>
++					<value level="2">4</value>
++					<value level="3">5</value>
++					<value level="4">6</value>
++					<value level="5">7</value>
++					<value level="6">8</value>
++					<value level="7">9</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++			<effect name="PvpMagicalSkillDamageBonus">
++				<amount>
++					<value level="1">0</value>
++					<value level="2">0</value>
++					<value level="3">5</value>
++					<value level="4">5</value>
++					<value level="5">5</value>
++					<value level="6">5</value>
++					<value level="7">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29677" toLevel="5" name="Illusory Superior Augmentation: P. Critical Damage">
+ 		<!-- Level 1: Critical Damage for basic attacks +2%. Required level: 1-115. -->
+@@ -1688,10 +1876,29 @@
+ 		<!-- Level 4: Critical Damage for basic attacks +8%. Required level: 1-115. -->
+ 		<!-- Level 5: Critical Damage for basic attacks +10%. Required level: 1-115. -->
+ 		<icon>icon.skill3238</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="CriticalDamage">
++				<amount>
++					<value level="1">2</value>
++					<value level="2">4</value>
++					<value level="3">6</value>
++					<value level="4">8</value>
++					<value level="5">10</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29678" toLevel="5" name="Illusory Superior Augmentation: P. Skill Critical Damage">
+ 		<!-- Level 1: P. Skill Critical Damage +2%. Required level: 1-115. -->
+@@ -1700,10 +1907,29 @@
+ 		<!-- Level 4: P. Skill Critical Damage +8%. Required level: 1-115. -->
+ 		<!-- Level 5: P. Skill Critical Damage +10%. Required level: 1-115. -->
+ 		<icon>icon.skill3238</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="PhysicalSkillCriticalDamage">
++				<amount>
++					<value level="1">2</value>
++					<value level="2">4</value>
++					<value level="3">6</value>
++					<value level="4">8</value>
++					<value level="5">10</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29679" toLevel="5" name="Illusory Superior Augmentation: M. Skill Critical Damage">
+ 		<!-- Level 1: M. Skill Critical Damage +2%. Required level: 1-115. -->
+@@ -1712,50 +1938,137 @@
+ 		<!-- Level 4: M. Skill Critical Damage +8%. Required level: 1-115. -->
+ 		<!-- Level 5: M. Skill Critical Damage +10%. Required level: 1-115. -->
+ 		<icon>icon.skill3238</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="MagicCriticalDamage">
++				<amount>
++					<value level="1">2</value>
++					<value level="2">4</value>
++					<value level="3">6</value>
++					<value level="4">8</value>
++					<value level="5">10</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29680" toLevel="3" name="Illusory Red Cat's Eye Augmentation">
+ 		<!-- Level 1: When Red Cat's Eye Lv. 4+ is equipped, P. Skill Power +1%. Required level: 1-115. -->
+ 		<!-- Level 2: When Red Cat's Eye Lv. 4+ is equipped, P. Skill Power +2%. Required level: 1-115. -->
+ 		<!-- Level 3: When Red Cat's Eye Lv. 4+ is equipped, P. Skill Power +5%. Required level: 1-115. -->
+ 		<icon>icon.etc_bm_brooch_lavianrose_i05</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="PhysicalSkillPower">
++				<amount>
++					<value level="1">1</value>
++					<value level="2">2</value>
++					<value level="3">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29681" toLevel="3" name="Illusory Blue Cat's Eye Augmentation">
+ 		<!-- Level 1: When Blue Cat's Eye Lv. 4+ is equipped, M. Skill Power +1%. Required level: 1-115. -->
+ 		<!-- Level 2: When Blue Cat's Eye Lv. 4+ is equipped, M. Skill Power +2%. Required level: 1-115. -->
+ 		<!-- Level 3: When Blue Cat's Eye Lv. 4+ is equipped, M. Skill Power +5%. Required level: 1-115. -->
+ 		<icon>icon.etc_bm_brooch_lavianrose_i05</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="MagicalSkillPower">
++				<amount>
++					<value level="1">1</value>
++					<value level="2">2</value>
++					<value level="3">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29682" toLevel="3" name="Illusory Ruby Augmentation">
+ 		<!-- Level 1: When Ruby Lv. 4+ is equipped, P. Atk. +1%. Required level: 1-115. -->
+ 		<!-- Level 2: When Ruby Lv. 4+ is equipped, P. Atk. +2%. Required level: 1-115. -->
+ 		<!-- Level 3: When Ruby Lv. 4+ is equipped, P. Atk. +5%. Required level: 1-115. -->
+ 		<icon>icon.etc_bm_brooch_lavianrose_i05</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="PhysicalAttack">
++				<amount>
++					<value level="1">1</value>
++					<value level="2">2</value>
++					<value level="3">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29683" toLevel="3" name="Illusory Sapphire Augmentation">
+ 		<!-- Level 1: When Sapphire Lv. 4+ is equipped, M. Atk. +2%. Required level: 1-115. -->
+ 		<!-- Level 2: When Sapphire Lv. 4+ is equipped, M. Atk. +4%. Required level: 1-115. -->
+ 		<!-- Level 3: When Sapphire Lv. 4+ is equipped, M. Atk. +7%. Required level: 1-115. -->
+ 		<icon>icon.etc_bm_brooch_lavianrose_i05</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="MagicalAttack">
++				<amount>
++					<value level="1">2</value>
++					<value level="2">4</value>
++					<value level="3">7</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29684" toLevel="5" name="Illusory Artifact Book Augmentation: Basic Attack Power">
+ 		<!-- Level 1: Basic Attack Power +1%. Required level: 1-115. -->
+@@ -1764,10 +2077,29 @@
+ 		<!-- Level 4: Basic Attack Power +4%. Required level: 1-115. -->
+ 		<!-- Level 5: Basic Attack Power +5%. Required level: 1-115. -->
+ 		<icon>icon.bm_renewal_mineral_artifact_book</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="AutoAttackDamageBonus">
++				<amount>
++					<value level="1">1</value>
++					<value level="2">2</value>
++					<value level="3">3</value>
++					<value level="4">4</value>
++					<value level="5">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29685" toLevel="5" name="Illusory Artifact Book Augmentation: P. Skill Power">
+ 		<!-- Level 1: P. Skill Power +1%. Required level: 1-115. -->
+@@ -1776,10 +2108,29 @@
+ 		<!-- Level 4: P. Skill Power +4%. Required level: 1-115. -->
+ 		<!-- Level 5: P. Skill Power +5%. Required level: 1-115. -->
+ 		<icon>icon.bm_renewal_mineral_artifact_book</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="PhysicalSkillPower">
++				<amount>
++					<value level="1">1</value>
++					<value level="2">2</value>
++					<value level="3">3</value>
++					<value level="4">4</value>
++					<value level="5">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29686" toLevel="5" name="Illusory Artifact Book Augmentation: M. Skill Power">
+ 		<!-- Level 1: M. Skill Power +1%. Required level: 1-115. -->
+@@ -1788,15 +2139,42 @@
+ 		<!-- Level 4: M. Skill Power +4%. Required level: 1-115. -->
+ 		<!-- Level 5: M. Skill Power +5%. Required level: 1-115. -->
+ 		<icon>icon.bm_renewal_mineral_artifact_book</icon>
+-		<operateType>A1</operateType>
+-		<coolTime>500</coolTime>
+-		<hitTime>1500</hitTime>
++		<operateType>A2</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<abnormalTime>-1</abnormalTime>
+ 		<isMagic>4</isMagic>
++		<conditions>
++			<condition name="CheckLevel">
++				<minLevel>1</minLevel>
++				<maxLevel>115</maxLevel>
++			</condition>
++		</conditions>
++		<effects>
++			<effect name="MagicalSkillPower">
++				<amount>
++					<value level="1">1</value>
++					<value level="2">2</value>
++					<value level="3">3</value>
++					<value level="4">4</value>
++					<value level="5">5</value>
++				</amount>
++				<mode>PER</mode>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29687" toLevel="1" name="Illusory Equipment Points - 30">
+ 		<icon>icon.skill0000</icon>
+ 		<operateType>A1</operateType>
++		<targetType>SELF</targetType>
++		<affectScope>SINGLE</affectScope>
++		<hitTime>1000</hitTime>
+ 		<reuseDelay>1000</reuseDelay>
++		<effects>
++			<effect name="IllusoryPoints">
++				<amount>30</amount>
++			</effect>
++		</effects>
+ 	</skill>
+ 	<skill id="29688" toLevel="2" name="Energy of Malice">
+ 		<!-- Energy of Malice enhances your combat abilities. -->
+diff --git dist/game/data/multisell/3222.xml dist/game/data/multisell/3222.xml
+--- /dev/null
++++ dist/game/data/multisell/3222.xml
+@@ -0,0 +1,30 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<list applyTaxes="false" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../xsd/multisell.xsd">
++	<npcs>
++		<npc>-1</npc>
++	</npcs>
++	<item>
++		<!-- Illusory Equipment Points -->
++		<ingredient count="20" id="60793" />
++		<!-- Adena -->
++		<ingredient count="500000" id="57" />
++		<!-- Wondrous Cocktail -->
++		<production count="1" id="80817" />
++	</item>
++	<item>
++		<!-- Illusory Equipment Points -->
++		<ingredient count="20" id="60793" />
++		<!-- Adena -->
++		<ingredient count="2000000" id="57" />
++		<!-- Beora's Ancient Energy -->
++		<production count="1" id="82305" />
++	</item>
++	<item>
++		<!-- Illusory Equipment Points -->
++		<ingredient count="50" id="60793" />
++		<!-- Adena -->
++		<ingredient count="20000000" id="57" />
++		<!-- Feather of Blessing - Event -->
++		<production count="1" id="60792" />
++	</item>
++</list>
+
+diff --git dist/game/data/DailyMission.xml dist/game/data/DailyMission.xml
+--- dist/game/data/DailyMission.xml
++++ dist/game/data/DailyMission.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="UTF-8"?>
+ <list xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="xsd/DailyMission.xsd">
+-	<reward id="1101" name="Hunt Lv. 101+ monsters" requiredCompletion="800" isOneTime="false">
++	<reward id="1101" category="1" name="Hunt Lv. 101+ monsters" requiredCompletion="800" isOneTime="false">
+ 		<!-- Kill 800 monsters in any hunting zone. (A monster kill counts only when XP is gained from it.) -->
+ 		<handler name="monster">
+ 			<param name="minLevel">101</param>
+@@ -11,11 +11,11 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1103" name="Field Raid" requiredCompletion="6" isOneTime="false">
+-		<!-- Defeat any of the following field raid bosses 6 times: Avenger Alusion Demonic Venom Watcher Tristan Berserker Zetahl Ferocious Valac Witch Moira Akrikhin Charon -->
++	<reward id="1103" category="1" name="Field Raid" requiredCompletion="6" isOneTime="false">
++		<!-- Defeat any of the following raid bosses 6 times: Demonic Venom (Lv. 122) Avenger Graff (Lv. 124) Mad Cullan (Lv. 126) Arrogant Lebruum (Lv. 128) -->
+ 		<handler name="boss">
+ 			<param name="ids">26431,26433,26435,26437,26439,26441,26443,26444</param>
+-			<param name="minLevel">110</param>
++			<param name="minLevel">105</param>
+ 		</handler>
+ 		<items>
+ 			<item id="-200" count="280" /> <!-- Clan Reputation -->
+@@ -23,7 +23,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1104" name="Fishing" requiredCompletion="20" isOneTime="false">
++	<reward id="1104" category="1" name="Fishing" requiredCompletion="20" isOneTime="false">
+ 		<!-- Catch any type of fish 20 times at the Fishing Dock. -->
+ 		<handler name="fishing" />
+ 		<items>
+@@ -33,7 +33,7 @@
+ 			<item id="47562" count="1" /> <!-- Santiago's Reel Fragment -->
+ 		</items>
+ 	</reward>
+-	<reward id="1105" name="Attempt Augmenting" requiredCompletion="5" isOneTime="false">
++	<reward id="1105" category="1" name="Attempt Augmenting" requiredCompletion="5" isOneTime="false">
+ 		<!-- Attempt Augmenting 5 times with any material and items of any grade. -->
+ 		<handler name="augment" />
+ 		<items>
+@@ -42,7 +42,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1106" name="Attempt Compounding" requiredCompletion="5" isOneTime="false">
++	<reward id="1106" category="1" name="Attempt Compounding" requiredCompletion="5" isOneTime="false">
+ 		<!-- Compound any items 5 times. The outcome does not matter. -->
+ 		<handler name="compound" />
+ 		<items>
+@@ -51,7 +51,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1107" name="Olympiad Participation" requiredCompletion="5" isOneTime="false">
++	<reward id="1107" category="1" name="Olympiad Participation" requiredCompletion="5" isOneTime="false">
+ 		<!-- Participate in the Olympiad 5 times. -->
+ 		<handler name="olympiad" />
+ 		<items>
+@@ -60,7 +60,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1108" name="Ceremony of Chaos Participation" requiredCompletion="5" isOneTime="false">
++	<reward id="1108" category="1" name="Ceremony of Chaos Participation" requiredCompletion="5" isOneTime="false">
+ 		<!-- Participate in the Ceremony of Chaos 5 times. -->
+ 		<handler name="ceremonyofchaos" />
+ 		<items>
+@@ -69,7 +69,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1109" name="Hunting in Fioren's Crystal Prison" requiredCompletion="800" isOneTime="false">
++	<reward id="1109" category="1" name="Hunting in Fioren's Crystal Prison" requiredCompletion="800" isOneTime="false">
+ 		<!-- Kill 800 monsters in Fioren's Crystal Prison. -->
+ 		<handler name="monster">
+ 			<param name="ids">24427,24428,24429,24430,24431,24432,24914,24915,24916,24917,24918,24919,24945,24946,24947,24948,24949,24950</param>
+@@ -81,7 +81,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1110" name="Hunt in Jamoa's Camp" requiredCompletion="800" isOneTime="false">
++	<reward id="1110" category="1" name="Hunt in Jamoa's Camp" requiredCompletion="800" isOneTime="false">
+ 		<!-- Kill 800 monsters in Jamoa's Camp. -->
+ 		<handler name="monster">
+ 			<param name="ids">24436,24437,24438,24439,24440,24441,24920,24921,24922,24923,24924,24925,24951,24952,24953,24954,24955,24956</param>
+@@ -93,7 +93,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1111" name="Hunt in Pantheon's Museum" requiredCompletion="800" isOneTime="false">
++	<reward id="1111" category="1" name="Hunt in Pantheon's Museum" requiredCompletion="800" isOneTime="false">
+ 		<!-- Kill 800 monsters in Pantheon's Museum. -->
+ 		<handler name="monster">
+ 			<param name="ids">24470,24471,24472,24473,24474,24475,24837,24838,24839,24840,24841,24842,24939,24940,24941,24942,24943,24944</param>
+@@ -105,7 +105,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1112" name="Hunt in the Abandoned Coal Mines" requiredCompletion="800" isOneTime="false">
++	<reward id="1112" category="1" name="Hunt in the Abandoned Coal Mines" requiredCompletion="800" isOneTime="false">
+ 		<!-- Kill 800 monsters in the Abandoned Coal Mines. -->
+ 		<handler name="monster">
+ 			<param name="ids">24577,24578,24579</param>
+@@ -118,7 +118,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1114" name="Hunt in the Time Rift" requiredCompletion="800" isOneTime="false">
++	<reward id="1114" category="1" name="Hunt in the Time Rift" requiredCompletion="800" isOneTime="false">
+ 		<!-- Kill 800 monsters in the Time Rift. -->
+ 		<handler name="monster">
+ 			<param name="ids">24849,24850,24851,24852,24853,24854,24855,24856,24857</param>
+@@ -130,7 +130,7 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="1113" name="Hunt in a Party Instance Zone" requiredCompletion="3" isOneTime="false">
++	<reward id="1113" category="1" name="Hunt in a Party Instance Zone" requiredCompletion="3" isOneTime="false">
+ 		<!-- Defeat any of the bosses in the following party instance zones of any difficulty level 3 times: Crystal Prison (Baylor) Nightmare Kamaloka Ashen Shadow Camp Krofin's Nest -->
+ 		<handler name="monster">
+ 			<param name="ids">29213,29380,26093,26094,26096,26099,26102,26461,26462,26463,26464,26465,23653,23654,23655,23656,23657,23658,23659,23660,23661,23662,23663,23664,24813,24814,24815,24816,24817,24818,24819,24820,24821,24822,24823,24824,26390,26467</param>
+@@ -142,10 +142,10 @@
+ 			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+ 	</reward>
+-	<reward id="2101" name="Field Boss I" requiredCompletion="3" isOneTime="false">
++	<reward id="2101" category="2" name="Field Boss I" requiredCompletion="3" isOneTime="false">
+ 		<!-- Defeat any of the field raid bosses 3 times: Orfen Lilith Anakim Lord Ishka Queen Ant Guillotine -->
+ 		<handler name="boss">
+-			<param name="ids">29325,29336,29348,29379,29402</param>
++			<param name="ids">29020,29325,29336,29348,29379</param>
+ 			<param name="minLevel">100</param>
+ 		</handler>
+ 		<items>
+@@ -153,7 +153,7 @@
+ 			<item id="-300" count="1000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="2103" name="Castle Siege: Successful Attack" requiredCompletion="1" isOneTime="false">
++	<reward id="2103" category="2" name="Castle Siege: Successful Attack" requiredCompletion="1" isOneTime="false">
+ 		<!-- Join a castle siege and achieve 1 win as a sieger. -->
+ 		<handler name="siege">
+ 			<param name="minClanLevel">10</param>
+@@ -164,7 +164,7 @@
+ 			<item id="-300" count="2500" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="2104" name="Castle Siege: Successful Defense" requiredCompletion="1" isOneTime="false">
++	<reward id="2104" category="2" name="Castle Siege: Successful Defense" requiredCompletion="1" isOneTime="false">
+ 		<!-- Join a castle siege and achieve 1 win as a defender. -->
+ 		<handler name="siege">
+ 			<param name="minClanLevel">10</param>
+@@ -175,7 +175,7 @@
+ 			<item id="-300" count="2500" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="2107" name="Olympiad Winner" requiredCompletion="15" isOneTime="false">
++	<reward id="2107" category="2" name="Olympiad Winner" requiredCompletion="15" isOneTime="false">
+ 		<!-- Win 15 Olympiad matches. -->
+ 		<handler name="olympiad">
+ 			<param name="minClanLevel">10</param>
+@@ -187,7 +187,7 @@
+ 			<item id="-300" count="2500" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="2108" name="Olympiad Hero" requiredCompletion="1" isOneTime="false">
++	<reward id="2108" category="2" name="Olympiad Hero" requiredCompletion="1" isOneTime="false">
+ 		<!-- Become the Hero of your class in the Olympiad. -->
+ 		<handler name="olympiadhero">
+ 			<param name="minClanLevel">10</param>
+@@ -198,7 +198,7 @@
+ 			<item id="-300" count="3500" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="2109" name="Ceremony of Chaos Winner" requiredCompletion="12" isOneTime="false">
++	<reward id="2109" category="2" name="Ceremony of Chaos Winner" requiredCompletion="12" isOneTime="false">
+ 		<!-- Achieve 12 wins in the Ceremony of Chaos. -->
+ 		<handler name="ceremonyofchaos">
+ 			<param name="minClanLevel">10</param>
+@@ -210,7 +210,7 @@
+ 			<item id="-300" count="2500" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="2110" name="Ceremony of Chaos Champion" requiredCompletion="1" isOneTime="false">
++	<reward id="2110" category="2" name="Ceremony of Chaos Champion" requiredCompletion="1" isOneTime="false">
+ 		<!-- Become the final champion for a cycle of the Ceremony of Chaos. -->
+ 		<handler name="ceremonyofchaos">
+ 			<param name="minClanLevel">10</param>
+@@ -221,7 +221,7 @@
+ 			<item id="-300" count="3500" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3025" name="Obtain Noblesse status" requiredCompletion="1">
++	<reward id="3025" category="3" name="Obtain Noblesse status" requiredCompletion="1">
+ 		<!-- Obtain the Noblesse status while in a clan. -->
+ 		<handler name="noblesse" />
+ 		<items>
+@@ -229,7 +229,7 @@
+ 			<item id="-300" count="3000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3026" name="Obtain Exalted Status" requiredCompletion="1">
++	<reward id="3026" category="3" name="Obtain Exalted Status" requiredCompletion="1">
+ 		<!-- Obtain the Exalted status while in a clan. -->
+ 		<handler name="exalted" />
+ 		<items>
+@@ -237,7 +237,7 @@
+ 			<item id="-300" count="9000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3027" name="Monster Hunting: First Steps" requiredCompletion="20000">
++	<reward id="3027" category="3" name="Monster Hunting: First Steps" requiredCompletion="20000">
+ 		<!-- Kill 20,000 monsters in any hunting zone. (A monster kill counts only when XP is gained from it.) -->
+ 		<handler name="monster" />
+ 		<items>
+@@ -245,7 +245,7 @@
+ 			<item id="-300" count="3000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3028" name="Monster Hunting: Seasoned" requiredMissionCompleteId="3027" requiredCompletion="60000">
++	<reward id="3028" category="3" name="Monster Hunting: Seasoned" requiredMissionCompleteId="3027" requiredCompletion="60000">
+ 		<!-- Kill 60,000 monsters in any hunting zone. (A monster kill counts only when XP is gained from it.) -->
+ 		<handler name="monster" />
+ 		<items>
+@@ -253,7 +253,7 @@
+ 			<item id="-300" count="9000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3029" name="Monster Hunting: Expert" requiredMissionCompleteId="3028" requiredCompletion="120000">
++	<reward id="3029" category="3" name="Monster Hunting: Expert" requiredMissionCompleteId="3028" requiredCompletion="120000">
+ 		<!-- Kill 120,000 monsters in any hunting zone. (A monster kill counts only when XP is gained from it.) -->
+ 		<handler name="monster" />
+ 		<items>
+@@ -261,7 +261,7 @@
+ 			<item id="-300" count="18000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3031" name="World Boss Raid: First Steps" requiredCompletion="1">
++	<reward id="3031" category="3" name="World Boss Raid: First Steps" requiredCompletion="1">
+ 		<!-- Defeat any of the following bosses once: Antharas Valakas Lindvior Helios Etis van Etina -->
+ 		<handler name="boss">
+ 			<param name="minLevel">95</param>
+@@ -272,7 +272,7 @@
+ 			<item id="-300" count="2000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3032" name="World Boss Raid: Seasoned" requiredMissionCompleteId="3031" requiredCompletion="10">
++	<reward id="3032" category="3" name="World Boss Raid: Seasoned" requiredMissionCompleteId="3031" requiredCompletion="10">
+ 		<!-- Defeat any of the following bosses 10 times: Antharas Valakas Lindvior Helios Etis van Etina -->
+ 		<handler name="boss">
+ 			<param name="minLevel">95</param>
+@@ -283,7 +283,7 @@
+ 			<item id="-300" count="10000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3033" name="World Boss Raid: Expert" requiredMissionCompleteId="3032" requiredCompletion="30">
++	<reward id="3033" category="3" name="World Boss Raid: Expert" requiredMissionCompleteId="3032" requiredCompletion="30">
+ 		<!-- Defeat any of the following bosses 30 times: Antharas Valakas Lindvior Helios Etis van Etina -->
+ 		<handler name="boss">
+ 			<param name="minLevel">95</param>
+@@ -294,7 +294,7 @@
+ 			<item id="-300" count="20000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3034" name="Olympiad Beginner" requiredCompletion="60">
++	<reward id="3034" category="3" name="Olympiad Beginner" requiredCompletion="60">
+ 		<!-- Win 60 Olympiad matches. -->
+ 		<handler name="olympiad">
+ 			<param name="winOnly">true</param>
+@@ -304,7 +304,7 @@
+ 			<item id="-300" count="2000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3035" name="Olympiad Veteran" requiredMissionCompleteId="3034" requiredCompletion="180">
++	<reward id="3035" category="3" name="Olympiad Veteran" requiredMissionCompleteId="3034" requiredCompletion="180">
+ 		<!-- Win 180 Olympiad matches. -->
+ 		<handler name="olympiad">
+ 			<param name="winOnly">true</param>
+@@ -314,7 +314,7 @@
+ 			<item id="-300" count="6000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3036" name="Olympiad Master" requiredMissionCompleteId="3035" requiredCompletion="360">
++	<reward id="3036" category="3" name="Olympiad Master" requiredMissionCompleteId="3035" requiredCompletion="360">
+ 		<!-- Win 360 Olympiad matches. -->
+ 		<handler name="olympiad">
+ 			<param name="winOnly">true</param>
+@@ -324,7 +324,7 @@
+ 			<item id="-300" count="12000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3037" name="Olympiad: Hero of Heroes" requiredCompletion="10">
++	<reward id="3037" category="3" name="Olympiad: Hero of Heroes" requiredCompletion="10">
+ 		<!-- Become the Hero in the Olympiad 10 times. -->
+ 		<handler name="olympiadhero" />
+ 		<items>
+@@ -332,7 +332,7 @@
+ 			<item id="-300" count="30000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3038" name="Olympiad: From Defeat to Victory" requiredCompletion="100">
++	<reward id="3038" category="3" name="Olympiad: From Defeat to Victory" requiredCompletion="100">
+ 		<!-- Lose 100 times in the Olympiad to complete this achievement. -->
+ 		<handler name="olympiad" />
+ 		<items>
+@@ -340,7 +340,7 @@
+ 			<item id="-300" count="1000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3039" name="Olympiad Consolation Prize" requiredCompletion="200">
++	<reward id="3039" category="3" name="Olympiad Consolation Prize" requiredCompletion="200">
+ 		<!-- Participate in the Olympiad 200 times. -->
+ 		<handler name="olympiad" />
+ 		<items>
+@@ -348,7 +348,7 @@
+ 			<item id="-300" count="2000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3040" name="Ceremony of Chaos Beginner" requiredCompletion="50">
++	<reward id="3040" category="3" name="Ceremony of Chaos Beginner" requiredCompletion="50">
+ 		<!-- Achieve 50 wins in the Ceremony of Chaos. -->
+ 		<handler name="ceremonyofchaos">
+ 			<param name="winOnly">true</param>
+@@ -358,7 +358,7 @@
+ 			<item id="-300" count="4000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3041" name="Ceremony of Chaos Veteran" requiredMissionCompleteId="3040" requiredCompletion="150">
++	<reward id="3041" category="3" name="Ceremony of Chaos Veteran" requiredMissionCompleteId="3040" requiredCompletion="150">
+ 		<!-- Achieve 150 wins in the Ceremony of Chaos. -->
+ 		<handler name="ceremonyofchaos">
+ 			<param name="winOnly">true</param>
+@@ -368,7 +368,7 @@
+ 			<item id="-300" count="12000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3042" name="Ceremony of Chaos Master" requiredMissionCompleteId="3041" requiredCompletion="300">
++	<reward id="3042" category="3" name="Ceremony of Chaos Master" requiredMissionCompleteId="3041" requiredCompletion="300">
+ 		<!-- Achieve 300 wins in the Ceremony of Chaos. -->
+ 		<handler name="ceremonyofchaos">
+ 			<param name="winOnly">true</param>
+@@ -378,7 +378,7 @@
+ 			<item id="-300" count="24000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3043" name="Ceremony of Chaos: Best of the Best" requiredCompletion="10">
++	<reward id="3043" category="3" name="Ceremony of Chaos: Best of the Best" requiredCompletion="10">
+ 		<!-- Become the best Champion 10 times in the Ceremony of Chaos. -->
+ 		<handler name="ceremonyofchaos" />
+ 		<items>
+@@ -386,7 +386,7 @@
+ 			<item id="-300" count="50000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3044" name="Ceremony of Chaos: Survival Expert" requiredCompletion="100">
++	<reward id="3044" category="3" name="Ceremony of Chaos: Survival Expert" requiredCompletion="100">
+ 		<!-- Become the last survivor 100 times in the Ceremony of Chaos. -->
+ 		<handler name="ceremonyofchaos" />
+ 		<items>
+@@ -394,7 +394,7 @@
+ 			<item id="-300" count="4000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3045" name="Ceremony of Chaos Participation Reward" requiredCompletion="200">
++	<reward id="3045" category="3" name="Ceremony of Chaos Participation Reward" requiredCompletion="200">
+ 		<!-- Participate in the Ceremony of Chaos 200 times. -->
+ 		<handler name="ceremonyofchaos" />
+ 		<items>
+@@ -402,7 +402,7 @@
+ 			<item id="-300" count="2000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3046" name="Ceremony of Chaos Consolation Prize" requiredCompletion="100">
++	<reward id="3046" category="3" name="Ceremony of Chaos Consolation Prize" requiredCompletion="100">
+ 		<!-- Obtain Ruler's Consideration 100 times in the Ceremony of Chaos. -->
+ 		<handler name="ceremonyofchaos" />
+ 		<items>
+@@ -410,7 +410,7 @@
+ 			<item id="-300" count="10000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3047" name="Master Fisherman's Apprentice" requiredCompletion="72000">
++	<reward id="3047" category="3" name="Master Fisherman's Apprentice" requiredCompletion="72000">
+ 		<!-- Catch 72,000 fish. -->
+ 		<handler name="fishing" />
+ 		<items>
+@@ -418,7 +418,7 @@
+ 			<item id="-300" count="3000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3048" name="Big Player in the Auction House" requiredCompletion="10">
++	<reward id="3048" category="3" name="Big Player in the Auction House" requiredCompletion="10">
+ 		<!-- Bid in the Rare Auction and win 10 times. -->
+ 		<handler name="auction" />
+ 		<items>
+@@ -426,7 +426,7 @@
+ 			<item id="-300" count="10000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3049" name="Novice Recycler" requiredCompletion="10">
++	<reward id="3049" category="3" name="Novice Recycler" requiredCompletion="10">
+ 		<!-- Perform Crystallization or Alchemy Combination 10 times. -->
+ 		<handler name="combine" />
+ 		<items>
+@@ -434,7 +434,7 @@
+ 			<item id="-300" count="1000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3050" name="Professional Recycler" requiredMissionCompleteId="3049" requiredCompletion="50">
++	<reward id="3050" category="3" name="Professional Recycler" requiredMissionCompleteId="3049" requiredCompletion="50">
+ 		<!-- Perform Crystallization or Alchemy Combination 50 times. -->
+ 		<handler name="combine" />
+ 		<items>
+@@ -442,7 +442,7 @@
+ 			<item id="-300" count="2000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3051" name="Expert Recycler" requiredMissionCompleteId="3050" requiredCompletion="100">
++	<reward id="3051" category="3" name="Expert Recycler" requiredMissionCompleteId="3050" requiredCompletion="100">
+ 		<!-- Perform Crystallization or Alchemy Combination 100 times. -->
+ 		<handler name="combine" />
+ 		<items>
+@@ -450,7 +450,7 @@
+ 			<item id="-300" count="3000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3052" name="Talisman of Insanity" requiredCompletion="1">
++	<reward id="3052" category="3" name="Talisman of Insanity" requiredCompletion="1">
+ 		<!-- Compound 1 Talisman of Insanity. -->
+ 		<handler name="compound">
+ 			<param name="itemId">39572</param>
+@@ -460,7 +460,7 @@
+ 			<item id="-300" count="5000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3053" name="Achieve Venir's Talisman Lv. 15" requiredCompletion="1">
++	<reward id="3053" category="3" name="Achieve Venir's Talisman Lv. 15" requiredCompletion="1">
+ 		<!-- Compound 1 Venir's Talisman Lv. 15. -->
+ 		<handler name="compound">
+ 			<param name="itemId">39648</param>
+@@ -470,7 +470,7 @@
+ 			<item id="-300" count="3000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3054" name="Achieve Venir's Talisman Lv. 24" requiredMissionCompleteId="3053" requiredCompletion="1">
++	<reward id="3054" category="3" name="Achieve Venir's Talisman Lv. 24" requiredMissionCompleteId="3053" requiredCompletion="1">
+ 		<!-- Compound 1 Venir's Talisman Lv. 24. -->
+ 		<handler name="compound">
+ 			<param name="itemId">39657</param>
+@@ -480,7 +480,7 @@
+ 			<item id="-300" count="10000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3055" name="Augmenting Expert: Weapon" requiredCompletion="100">
++	<reward id="3055" category="3" name="Augmenting Expert: Weapon" requiredCompletion="100">
+ 		<!-- Use the following Spirit Stones to augment weapons 100 times: High-grade Spirit Stone Top-grade Spirit Stone Life Stone: Giant's Power -->
+ 		<handler name="augment">
+ 			<param name="mineralIds">45931,45932,36731</param>
+@@ -490,7 +490,7 @@
+ 			<item id="-300" count="10000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3056" name="Augmenting Expert: Accessory" requiredCompletion="100">
++	<reward id="3056" category="3" name="Augmenting Expert: Accessory" requiredCompletion="100">
+ 		<!-- Use the following items to augment accessories 100 times: Augmenting Stone: Accessory Aria's Spirit Stone -->
+ 		<handler name="augment">
+ 			<param name="mineralIds">81729,38571</param>
+@@ -500,7 +500,7 @@
+ 			<item id="-300" count="10000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3057" name="Augmenting Expert: Head Accessory" requiredCompletion="100">
++	<reward id="3057" category="3" name="Augmenting Expert: Head Accessory" requiredCompletion="100">
+ 		<!-- Use the following Spirit Stones to augment head accessories 100 times. Spirit Stone: Head Accessory Spirit Stone: Circlet -->
+ 		<handler name="augment">
+ 			<param name="mineralIds">45937,48215</param>
+@@ -510,7 +510,7 @@
+ 			<item id="-300" count="10000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3058" name="All Wiped Out" requiredCompletion="3">
++	<reward id="3058" category="3" name="All Wiped Out" requiredCompletion="3">
+ 		<!-- Enhance your equipment 3 times with any of the following soul crystals: Kain's Soul Crystal Lv. 8 Mermoden's Soul Crystal Lv. 8 Leona's Soul Crystal Lv. 8 Pantheon's Soul Crystal Lv. 8 Lionel's Soul Crystal Lv. 8 -->
+ 		<handler name="ensoul">
+ 			<param name="crystalIds">46451,46466,46481,46496,46511</param>
+@@ -520,7 +520,7 @@
+ 			<item id="-300" count="10000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3060" name="Zodiac Agathions Researcher" requiredCompletion="1">
++	<reward id="3060" category="3" name="Zodiac Agathions Researcher" requiredCompletion="1">
+ 		<!-- Enchant 1 Zodiac agathion to +10. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">10</param>
+@@ -531,7 +531,7 @@
+ 			<item id="-300" count="5000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3061" name="Zodiac Agathions Collector" requiredMissionCompleteId="3060" requiredCompletion="5">
++	<reward id="3061" category="3" name="Zodiac Agathions Collector" requiredMissionCompleteId="3060" requiredCompletion="5">
+ 		<!-- Enchant 5 Zodiac agathions to +10. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">10</param>
+@@ -542,7 +542,7 @@
+ 			<item id="-300" count="15000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3062" name="Zodiac Agathions Expert" requiredMissionCompleteId="3061" requiredCompletion="12">
++	<reward id="3062" category="3" name="Zodiac Agathions Expert" requiredMissionCompleteId="3061" requiredCompletion="12">
+ 		<!-- Enchant 12 Zodiac agathions to +10. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">10</param>
+@@ -553,7 +553,7 @@
+ 			<item id="-300" count="25000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3063" name="+10 Apocalypse Weapon" requiredCompletion="1">
++	<reward id="3063" category="3" name="+10 Apocalypse Weapon" requiredCompletion="1">
+ 		<!-- Enchant 1 Apocalypse weapon to +10. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">10</param>
+@@ -564,7 +564,7 @@
+ 			<item id="-300" count="1000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3064" name="+15 Apocalypse Weapon" requiredMissionCompleteId="3063" requiredCompletion="1">
++	<reward id="3064" category="3" name="+15 Apocalypse Weapon" requiredMissionCompleteId="3063" requiredCompletion="1">
+ 		<!-- Enchant 1 Apocalypse weapon to +15. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">15</param>
+@@ -575,7 +575,7 @@
+ 			<item id="-300" count="3000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3065" name="+20 Apocalypse Weapon" requiredMissionCompleteId="3064" requiredCompletion="1">
++	<reward id="3065" category="3" name="+20 Apocalypse Weapon" requiredMissionCompleteId="3064" requiredCompletion="1">
+ 		<!-- Enchant 1 Apocalypse weapon to +20. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">20</param>
+@@ -586,7 +586,7 @@
+ 			<item id="-300" count="5000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3066" name="+10 Specter Weapon" requiredCompletion="1">
++	<reward id="3066" category="3" name="+10 Specter Weapon" requiredCompletion="1">
+ 		<!-- Enchant 1 Specter weapon to +10. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">10</param>
+@@ -597,7 +597,7 @@
+ 			<item id="-300" count="2000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3067" name="+15 Specter Weapon" requiredMissionCompleteId="3066" requiredCompletion="1">
++	<reward id="3067" category="3" name="+15 Specter Weapon" requiredMissionCompleteId="3066" requiredCompletion="1">
+ 		<!-- Enchant 1 Specter weapon to +15. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">15</param>
+@@ -608,7 +608,7 @@
+ 			<item id="-300" count="6000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3068" name="+20 Specter Weapon" requiredMissionCompleteId="3067" requiredCompletion="1">
++	<reward id="3068" category="3" name="+20 Specter Weapon" requiredMissionCompleteId="3067" requiredCompletion="1">
+ 		<!-- Enchant 1 Specter weapon to +20. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">20</param>
+@@ -619,7 +619,7 @@
+ 			<item id="-300" count="10000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3069" name="+10 Helios Weapon" requiredCompletion="1">
++	<reward id="3069" category="3" name="+10 Helios Weapon" requiredCompletion="1">
+ 		<!-- Enchant 1 Helios weapon to +10. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">10</param>
+@@ -630,7 +630,7 @@
+ 			<item id="-300" count="3000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3070" name="+15 Helios Weapon" requiredMissionCompleteId="3069" requiredCompletion="1">
++	<reward id="3070" category="3" name="+15 Helios Weapon" requiredMissionCompleteId="3069" requiredCompletion="1">
+ 		<!-- Enchant 1 Helios weapon to +15. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">15</param>
+@@ -641,7 +641,7 @@
+ 			<item id="-300" count="9000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3071" name="+20 Helios Weapon" requiredMissionCompleteId="3070" requiredCompletion="1">
++	<reward id="3071" category="3" name="+20 Helios Weapon" requiredMissionCompleteId="3070" requiredCompletion="1">
+ 		<!-- Enchant 1 Helios weapon to +20. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">20</param>
+@@ -652,7 +652,7 @@
+ 			<item id="-300" count="15000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3072" name="+10 Bloody Helios Weapon" requiredCompletion="1">
++	<reward id="3072" category="3" name="+10 Bloody Helios Weapon" requiredCompletion="1">
+ 		<!-- Enchant 1 Bloody Helios weapon to +10. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">10</param>
+@@ -663,7 +663,7 @@
+ 			<item id="-300" count="4000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3073" name="+15 Bloody Helios Weapon" requiredMissionCompleteId="3072" requiredCompletion="1">
++	<reward id="3073" category="3" name="+15 Bloody Helios Weapon" requiredMissionCompleteId="3072" requiredCompletion="1">
+ 		<!-- Enchant 1 Bloody Helios weapon to +15. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">15</param>
+@@ -674,7 +674,7 @@
+ 			<item id="-300" count="12000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3074" name="+20 Bloody Helios Weapon" requiredMissionCompleteId="3073" requiredCompletion="1">
++	<reward id="3074" category="3" name="+20 Bloody Helios Weapon" requiredMissionCompleteId="3073" requiredCompletion="1">
+ 		<!-- Enchant 1 Bloody Helios weapon to +20. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">20</param>
+@@ -685,7 +685,7 @@
+ 			<item id="-300" count="20000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3075" name="+10 Dark Helios Weapon" requiredCompletion="1">
++	<reward id="3075" category="3" name="+10 Dark Helios Weapon" requiredCompletion="1">
+ 		<!-- Enchant 1 Dark Helios weapon to +10. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">10</param>
+@@ -696,7 +696,7 @@
+ 			<item id="-300" count="4000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3076" name="+15 Dark Helios Weapon" requiredMissionCompleteId="3075" requiredCompletion="1">
++	<reward id="3076" category="3" name="+15 Dark Helios Weapon" requiredMissionCompleteId="3075" requiredCompletion="1">
+ 		<!-- Enchant 1 Dark Helios weapon to +15. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">15</param>
+@@ -707,7 +707,7 @@
+ 			<item id="-300" count="12000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3077" name="+20 Dark Helios Weapon" requiredMissionCompleteId="3076" requiredCompletion="1">
++	<reward id="3077" category="3" name="+20 Dark Helios Weapon" requiredMissionCompleteId="3076" requiredCompletion="1">
+ 		<!-- Enchant 1 Dark Helios weapon to +20. -->
+ 		<handler name="enchant">
+ 			<param name="targetValue">20</param>
+@@ -718,7 +718,7 @@
+ 			<item id="-300" count="20000" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="3201" name="Main Class - Basic Enhancement 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3201" category="3" name="Main Class - Basic Enhancement 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 99. -->
+ 		<handler name="level">
+ 			<param name="minLevel">99</param>
+@@ -729,7 +729,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3202" name="Main Class - Basic Enhancement 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3202" category="3" name="Main Class - Basic Enhancement 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 100. -->
+ 		<handler name="level">
+ 			<param name="minLevel">100</param>
+@@ -740,7 +740,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3203" name="Main Class - Initial Growth 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3203" category="3" name="Main Class - Initial Growth 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 101. -->
+ 		<handler name="level">
+ 			<param name="minLevel">101</param>
+@@ -751,7 +751,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3204" name="Main Class - Initial Growth 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3204" category="3" name="Main Class - Initial Growth 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 102. -->
+ 		<handler name="level">
+ 			<param name="minLevel">102</param>
+@@ -762,7 +762,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3205" name="Main Class - Initial Growth 3" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3205" category="3" name="Main Class - Initial Growth 3" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 103. -->
+ 		<handler name="level">
+ 			<param name="minLevel">103</param>
+@@ -773,7 +773,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3206" name="Main Class - Initial Growth 4" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3206" category="3" name="Main Class - Initial Growth 4" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 104. -->
+ 		<handler name="level">
+ 			<param name="minLevel">104</param>
+@@ -784,7 +784,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3207" name="Main Class - Initial Growth 5" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3207" category="3" name="Main Class - Initial Growth 5" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 105. -->
+ 		<handler name="level">
+ 			<param name="minLevel">105</param>
+@@ -795,7 +795,7 @@
+ 			<item id="81887" count="2" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3208" name="Main Class - First Challenge 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3208" category="3" name="Main Class - First Challenge 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 106. -->
+ 		<handler name="level">
+ 			<param name="minLevel">106</param>
+@@ -807,7 +807,7 @@
+ 			<item id="81812" count="1" /> <!-- Homunculus Upgrade Points - 10 -->
+ 		</items>
+ 	</reward>
+-	<reward id="3209" name="Main Class - First Challenge 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3209" category="3" name="Main Class - First Challenge 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 107. -->
+ 		<handler name="level">
+ 			<param name="minLevel">107</param>
+@@ -819,7 +819,7 @@
+ 			<item id="81812" count="1" /> <!-- Homunculus Upgrade Points - 10 -->
+ 		</items>
+ 	</reward>
+-	<reward id="3210" name="Main Class - First Challenge 3" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3210" category="3" name="Main Class - First Challenge 3" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 108. -->
+ 		<handler name="level">
+ 			<param name="minLevel">108</param>
+@@ -831,7 +831,7 @@
+ 			<item id="81812" count="3" /> <!-- Homunculus Upgrade Points - 10 -->
+ 		</items>
+ 	</reward>
+-	<reward id="3211" name="Main Class - First Challenge 4" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3211" category="3" name="Main Class - First Challenge 4" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 109. -->
+ 		<handler name="level">
+ 			<param name="minLevel">109</param>
+@@ -843,7 +843,7 @@
+ 			<item id="81812" count="5" /> <!-- Homunculus Upgrade Points - 10 -->
+ 		</items>
+ 	</reward>
+-	<reward id="3212" name="Main Class - Path of Ascetic 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3212" category="3" name="Main Class - Path of Ascetic 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 110. -->
+ 		<handler name="level">
+ 			<param name="minLevel">110</param>
+@@ -854,7 +854,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3213" name="Main Class - Path of Ascetic 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3213" category="3" name="Main Class - Path of Ascetic 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 111. -->
+ 		<handler name="level">
+ 			<param name="minLevel">111</param>
+@@ -865,7 +865,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3214" name="Main Class - Path of Ascetic 3" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3214" category="3" name="Main Class - Path of Ascetic 3" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 112. -->
+ 		<handler name="level">
+ 			<param name="minLevel">112</param>
+@@ -876,7 +876,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3215" name="Main Class - Path of Ascetic 4" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3215" category="3" name="Main Class - Path of Ascetic 4" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 113. -->
+ 		<handler name="level">
+ 			<param name="minLevel">113</param>
+@@ -887,7 +887,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3216" name="Main Class - Path of Ascetic 5" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3216" category="3" name="Main Class - Path of Ascetic 5" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 114. -->
+ 		<handler name="level">
+ 			<param name="minLevel">114</param>
+@@ -898,7 +898,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3217" name="Path of Patience 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3217" category="3" name="Path of Patience 1" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 115. -->
+ 		<handler name="level">
+ 			<param name="minLevel">115</param>
+@@ -909,7 +909,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3218" name="Path of Patience 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3218" category="3" name="Path of Patience 2" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 116. -->
+ 		<handler name="level">
+ 			<param name="minLevel">116</param>
+@@ -920,7 +920,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3219" name="Path of Patience 3" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3219" category="3" name="Path of Patience 3" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 117. -->
+ 		<handler name="level">
+ 			<param name="minLevel">117</param>
+@@ -931,7 +931,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3220" name="Path of Patience 4" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3220" category="3" name="Path of Patience 4" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 118. -->
+ 		<handler name="level">
+ 			<param name="minLevel">118</param>
+@@ -942,7 +942,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3221" name="Path of Patience 5" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3221" category="3" name="Path of Patience 5" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 119. -->
+ 		<handler name="level">
+ 			<param name="minLevel">119</param>
+@@ -953,7 +953,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3222" name="Fruits of Patience" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
++	<reward id="3222" category="3" name="Fruits of Patience" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" dailyReset="false">
+ 		<!-- Reach Main Class Lv. 120. -->
+ 		<handler name="level">
+ 			<param name="minLevel">120</param>
+@@ -964,7 +964,7 @@
+ 			<item id="81890" count="1" /> <!-- Anniversary Badge of Lv. 120 -->
+ 		</items>
+ 	</reward>
+-	<reward id="3223" name="Dual Class - Basic Enhancement 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3223" category="3" name="Dual Class - Basic Enhancement 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 99. -->
+ 		<handler name="level">
+ 			<param name="minLevel">99</param>
+@@ -975,7 +975,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3224" name="Dual Class - Basic Enhancement 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3224" category="3" name="Dual Class - Basic Enhancement 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 100. -->
+ 		<handler name="level">
+ 			<param name="minLevel">100</param>
+@@ -986,7 +986,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3225" name="Dual Class - Initial Growth 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3225" category="3" name="Dual Class - Initial Growth 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 101. -->
+ 		<handler name="level">
+ 			<param name="minLevel">101</param>
+@@ -997,7 +997,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3226" name="Dual Class - Initial Growth 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3226" category="3" name="Dual Class - Initial Growth 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 102. -->
+ 		<handler name="level">
+ 			<param name="minLevel">102</param>
+@@ -1008,7 +1008,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3227" name="Dual Class - Initial Growth 3" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3227" category="3" name="Dual Class - Initial Growth 3" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 103. -->
+ 		<handler name="level">
+ 			<param name="minLevel">103</param>
+@@ -1019,7 +1019,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3228" name="Dual Class - Initial Growth 4" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3228" category="3" name="Dual Class - Initial Growth 4" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 104. -->
+ 		<handler name="level">
+ 			<param name="minLevel">104</param>
+@@ -1030,7 +1030,7 @@
+ 			<item id="81887" count="1" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3229" name="Dual Class - Initial Growth 5" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3229" category="3" name="Dual Class - Initial Growth 5" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 105. -->
+ 		<handler name="level">
+ 			<param name="minLevel">105</param>
+@@ -1041,7 +1041,7 @@
+ 			<item id="81887" count="2" /> <!-- Rune Stone -->
+ 		</items>
+ 	</reward>
+-	<reward id="3230" name="Dual Class - First Challenge 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3230" category="3" name="Dual Class - First Challenge 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 106. -->
+ 		<handler name="level">
+ 			<param name="minLevel">106</param>
+@@ -1053,7 +1053,7 @@
+ 			<item id="81812" count="1" /> <!-- Homunculus Upgrade Points - 10 -->
+ 		</items>
+ 	</reward>
+-	<reward id="3231" name="Dual Class - First Challenge 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3231" category="3" name="Dual Class - First Challenge 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 107. -->
+ 		<handler name="level">
+ 			<param name="minLevel">107</param>
+@@ -1065,7 +1065,7 @@
+ 			<item id="81812" count="1" /> <!-- Homunculus Upgrade Points - 10 -->
+ 		</items>
+ 	</reward>
+-	<reward id="3232" name="Dual Class - First Challenge 3" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3232" category="3" name="Dual Class - First Challenge 3" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 108. -->
+ 		<handler name="level">
+ 			<param name="minLevel">108</param>
+@@ -1077,7 +1077,7 @@
+ 			<item id="81812" count="3" /> <!-- Homunculus Upgrade Points - 10 -->
+ 		</items>
+ 	</reward>
+-	<reward id="3233" name="Dual Class - First Challenge 4" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3233" category="3" name="Dual Class - First Challenge 4" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 109. -->
+ 		<handler name="level">
+ 			<param name="minLevel">109</param>
+@@ -1089,7 +1089,7 @@
+ 			<item id="81812" count="5" /> <!-- Homunculus Upgrade Points - 10 -->
+ 		</items>
+ 	</reward>
+-	<reward id="3234" name="Dual Class - Path of Ascetic 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3234" category="3" name="Dual Class - Path of Ascetic 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 110. -->
+ 		<handler name="level">
+ 			<param name="minLevel">110</param>
+@@ -1100,7 +1100,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3235" name="Dual Class - Path of Ascetic 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3235" category="3" name="Dual Class - Path of Ascetic 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 111. -->
+ 		<handler name="level">
+ 			<param name="minLevel">111</param>
+@@ -1111,7 +1111,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3236" name="Dual Class - Path of Ascetic 3" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3236" category="3" name="Dual Class - Path of Ascetic 3" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 112. -->
+ 		<handler name="level">
+ 			<param name="minLevel">112</param>
+@@ -1122,7 +1122,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3237" name="Dual Class - Path of Ascetic 4" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3237" category="3" name="Dual Class - Path of Ascetic 4" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 113. -->
+ 		<handler name="level">
+ 			<param name="minLevel">113</param>
+@@ -1133,7 +1133,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3238" name="Dual Class - Path of Ascetic 5" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3238" category="3" name="Dual Class - Path of Ascetic 5" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 114. -->
+ 		<handler name="level">
+ 			<param name="minLevel">114</param>
+@@ -1144,7 +1144,7 @@
+ 			<item id="81888" count="1" /> <!-- Tales of Masia -->
+ 		</items>
+ 	</reward>
+-	<reward id="3239" name="Dual Class - Path of Patience 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3239" category="3" name="Dual Class - Path of Patience 1" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 115. -->
+ 		<handler name="level">
+ 			<param name="minLevel">115</param>
+@@ -1155,7 +1155,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3240" name="Dual Class - Path of Patience 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3240" category="3" name="Dual Class - Path of Patience 2" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 116. -->
+ 		<handler name="level">
+ 			<param name="minLevel">116</param>
+@@ -1166,7 +1166,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3241" name="Dual Class - Path of Patience 3" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3241" category="3" name="Dual Class - Path of Patience 3" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 117. -->
+ 		<handler name="level">
+ 			<param name="minLevel">117</param>
+@@ -1177,7 +1177,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3242" name="Dual Class - Path of Patience 4" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3242" category="3" name="Dual Class - Path of Patience 4" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 118. -->
+ 		<handler name="level">
+ 			<param name="minLevel">118</param>
+@@ -1188,7 +1188,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3243" name="Dual Class - Path of Patience 5" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3243" category="3" name="Dual Class - Path of Patience 5" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 119. -->
+ 		<handler name="level">
+ 			<param name="minLevel">119</param>
+@@ -1199,7 +1199,7 @@
+ 			<item id="81889" count="1" /> <!-- Tales of Eraton -->
+ 		</items>
+ 	</reward>
+-	<reward id="3244" name="Dual Class - Fruits of Patience" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
++	<reward id="3244" category="3" name="Dual Class - Fruits of Patience" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="true" dailyReset="false">
+ 		<!-- Reach Dual Class Lv. 120. -->
+ 		<handler name="level">
+ 			<param name="minLevel">120</param>
+@@ -1210,8 +1210,8 @@
+ 			<item id="81890" count="1" /> <!-- Anniversary Badge of Lv. 120 -->
+ 		</items>
+ 	</reward>
+-	<reward id="4101" name="Power of Freya's Scroll" requiredCompletion="24" isOneTime="false">
+-		<!-- Use any of the following scrolls 24 times: Freya's Frozen Scroll Freya's Frozen Scroll (Event) Freya's Scroll of Storm Freya's Scroll of Storm (Event) PA Scroll of Storm -->
++	<reward id="4101" category="4" name="Power of Freya's Scroll" requiredCompletion="24" isOneTime="false">
++		<!-- Use any of the following scrolls 24 times: Freya's Frozen Scroll Freya's Frozen Scroll (Event) Freya's Scroll of Storm Freya's Scroll of Storm (Event) Scroll of Storm - PA -->
+ 		<handler name="useitem">
+ 			<param name="itemIds">40227,40231,47382,27673,47428,81054,81140</param>
+ 		</handler>
+@@ -1220,8 +1220,8 @@
+ 			<item id="-300" count="250" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="4103" name="Power of Freya's Ice Rose" requiredCompletion="8" isOneTime="false">
+-		<!-- Use any of the following items 8 times: Freya's Ice Rose Freya's Ice Rose (Event) PA Ice Rose -->
++	<reward id="4103" category="4" name="Power of Freya's Ice Rose" requiredCompletion="8" isOneTime="false">
++		<!-- Use any of the following items 8 times: Freya's Ice Rose Freya's Ice Rose (Event) Ice Rose - PA -->
+ 		<handler name="useitem">
+ 			<param name="itemIds">48830,80441,80442,29789,48848,60000,80612</param>
+ 		</handler>
+@@ -1230,8 +1230,8 @@
+ 			<item id="-300" count="250" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="4104" name="Power of Glowing Dragon's Attribute Potion" requiredCompletion="8" isOneTime="false">
+-		<!-- Use any of the following items 8 times: Glowing Dragon's Attribute Potion (XP) Glowing Dragon's Attribute Potion (XP, Event) PA Glowing Dragon's Attribute Potion Glowing Royal Dragon's Attribute Potion (XP) -->
++	<reward id="4104" category="4" name="Power of Glowing Dragon's Attribute Potion" requiredCompletion="8" isOneTime="false">
++		<!-- Use any of the following items 8 times: Glowing Dragon's Attribute Potion (XP) Glowing Dragon's Attribute Potion (XP) - Event Glowing Dragon's Attribute Potion - PA Glowing Royal Dragon's Attribute Potion (XP) -->
+ 		<handler name="useitem">
+ 			<param name="itemIds">29776,48497,48755,48857,60182,60186,80748,81759</param>
+ 		</handler>
+@@ -1240,8 +1240,8 @@
+ 			<item id="-300" count="250" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="4105" name="Power of Honey Dark Beer" requiredCompletion="8" isOneTime="false">
+-		<!-- Use any of the following items 8 times: Honey Dark Beer Honey Dark Beer - Event PA Honey Dark Beer Royal Honey Dark Beer -->
++	<reward id="4105" category="4" name="Power of Honey Dark Beer" requiredCompletion="8" isOneTime="false">
++		<!-- Use any of the following items 8 times: Honey Dark Beer Honey Dark Beer - Event Honey Dark Beer - PA Royal Honey Dark Beer -->
+ 		<handler name="useitem">
+ 			<param name="itemIds">60179,80747,80842,81011,81460,81747</param>
+ 		</handler>
+@@ -1250,8 +1250,8 @@
+ 			<item id="-300" count="250" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="4106" name="Power of Emperor's Special Cocktail" requiredCompletion="4" isOneTime="false">
+-		<!-- Use any of the following items 4 times: Emperor's Special Cocktail Emperor's Special Cocktail (Event) PA Emperor's Special Cocktail -->
++	<reward id="4106" category="4" name="Power of Emperor's Special Cocktail" requiredCompletion="4" isOneTime="false">
++		<!-- Use any of the following items 4 times: Wondrous Cocktail Wondrous Cocktail (Event) Wondrous Cocktail - PA -->
+ 		<handler name="useitem">
+ 			<param name="itemIds">29791,80061,80062,80063,80435,80436,80437,80438,80439,80440,80753,80754,80755,80817,80818,80819,80820,80832,81012</param>
+ 		</handler>
+@@ -1260,8 +1260,8 @@
+ 			<item id="-300" count="250" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="4107" name="Nevit's Hourglass" requiredCompletion="8" isOneTime="false">
+-		<!-- Use any of the following items 8 times: Shining Nevit's Gold Hourglass Shining Nevit's Gold Hourglass - Event PA Shining Nevit's Gold Hourglass Shining Royal Nevit's Gold Hourglass -->
++	<reward id="4107" category="4" name="Nevit's Hourglass" requiredCompletion="8" isOneTime="false">
++		<!-- Use any of the following items 8 times: Nevit's Shining Gold Hourglass Nevit's Shining Gold Hourglass - Event Nevit's Shining Gold Hourglass - PA Nevit's Shining Royal Gold Hourglass -->
+ 		<handler name="useitem">
+ 			<param name="itemIds">48642,60183,60187,80797,80852,81013,81892</param>
+ 		</handler>
+@@ -1270,7 +1270,7 @@
+ 			<item id="-300" count="250" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="4108" name="Time Stone" requiredCompletion="3" isOneTime="false">
++	<reward id="4108" category="4" name="Time Stone" requiredCompletion="3" isOneTime="false">
+ 		<!-- Use any of the following items 3 times: Abandoned Coal Mines' Time Stone Fioren's Crystal Prison's Time Stone Jamoa's Camp's Time Stone Pantheon's Museum's Time Stone -->
+ 		<handler name="useitem">
+ 			<param name="itemIds">81358,82134,80996,80905,80997,80906,80998,80960</param>
+@@ -1281,7 +1281,7 @@
+ 			<item id="-300" count="250" /> <!-- Fame -->
+ 		</items>
+ 	</reward>
+-	<reward id="4110" name="Lunchtime Hunt!" requiredCompletion="300" isOneTime="false"> <!-- TODO: start_date=191115	start_time=191211	end_date=700	end_time=500 -->
++	<reward id="4110" category="4" name="Lunchtime Hunt!" requiredCompletion="300" isOneTime="false"> <!-- TODO: start_date=191115	start_time=191211	end_date=700	end_time=500 -->
+ 		<!-- Kill 300 monsters in any hunting zone. (A monster kill counts only when XP is gained from it.) Available daily from 11:30 till 14:30. The mission progress is saved. -->
+ 		<handler name="monster">
+ 			<param name="minLevel">101</param>
+@@ -1294,7 +1294,7 @@
+ 			<item id="81455" count="2" /> <!-- Special Clan Reward Lv. 1 -->
+ 		</items>
+ 	</reward>
+-	<reward id="4111" name="Evening Hunt!" requiredCompletion="300" isOneTime="false"> <!-- TODO: start_date=191115	start_time=191211	end_date=700	end_time=500 -->
++	<reward id="4111" category="4" name="Evening Hunt!" requiredCompletion="300" isOneTime="false"> <!-- TODO: start_date=191115	start_time=191211	end_date=700	end_time=500 -->
+ 		<!-- Kill 300 monsters in any hunting zone. (A monster kill counts only when XP is gained from it.) Available daily from 17:30 till 20:30 p.m. The mission progress is saved. -->
+ 		<handler name="monster">
+ 			<param name="minLevel">101</param>
+@@ -1307,10 +1307,10 @@
+ 			<item id="81455" count="2" /> <!-- Special Clan Reward Lv. 1 -->
+ 		</items>
+ 	</reward>
+-	<reward id="4112" name="Hunt in the Ravaged Innadril" requiredCompletion="1400" isOneTime="false">
++	<reward id="4112" category="4" name="Hunt in the Ravaged Innadril" requiredCompletion="1400" isOneTime="false">
+ 		<!-- Kill 1400 monsters in the Ravaged Innadril. -->
+ 		<handler name="monster">
+-			<param name="ids">24598,24599,24600,24603,24604,24605,24957,24958,24959,24960</param>
++			<param name="ids">24598,24599,24600,24603,24604,24605,24957,24958,24959,24960,24992,24993,24994,24995,24996,24997,24998,24999</param>
+ 			<param name="minLevel">105</param>
+ 		</handler>
+ 		<items>
+@@ -1320,7 +1320,7 @@
+ 			<item id="60078" count="1" /> <!-- Water Dragon's Scroll Bundle -->
+ 		</items>
+ 	</reward>
+-	<reward id="4113" name="Great Hunt" requiredCompletion="4000" isOneTime="false"> <!-- TODO: start_date=200729	start_time=200826	end_date=700	end_time=500 -->
++	<reward id="4113" category="4" name="Great Hunt" requiredCompletion="4000" isOneTime="false"> <!-- TODO: start_date=200729	start_time=200826	end_date=700	end_time=500 -->
+ 		<!-- Fight fire with fire! Kill 4000 monsters in any hunting zone. (A monster kill counts only when XP is gained from it.) -->
+ 		<handler name="monster">
+ 			<param name="minLevel">110</param>
+@@ -1331,7 +1331,7 @@
+ 			<item id="81782" count="2" /> <!-- Watermelon Seed - Event -->
+ 		</items>
+ 	</reward>
+-	<reward id="4114" name="Great Hunt in Party Instance Zones" requiredCompletion="3" isOneTime="false"> <!-- TODO: start_date=200729	start_time=200826	end_date=700	end_time=500 -->
++	<reward id="4114" category="4" name="Great Hunt in Party Instance Zones" requiredCompletion="3" isOneTime="false"> <!-- TODO: start_date=200729	start_time=200826	end_date=700	end_time=500 -->
+ 		<!-- Fight fire with fire! Defeat any of the bosses in the following party instance zones of any difficulty level 3 times: Crystal Prison (Baylor) Nightmare Kamaloka Ashen Shadow Camp Krofin's Nest -->
+ 		<handler name="monster">
+ 			<param name="ids">29213,29380,26093,26094,26096,26099,26102,26461,26462,26463,26464,26465,23653,23654,23655,23656,23657,23658,23659,23660,23661,23662,23663,23664,24813,24814,24815,24816,24817,24818,24819,24820,24821,24822,24823,24824,26390,26467</param>
+@@ -1343,7 +1343,7 @@
+ 			<item id="81782" count="2" /> <!-- Watermelon Seed - Event -->
+ 		</items>
+ 	</reward>
+-	<reward id="4115" name="Mentee Training" requiredCompletion="2" isOneTime="false"> <!-- TODO: start_date=201028	start_time=201125	end_date=700	end_time=500 -->
++	<reward id="4115" category="4" name="Mentee Training" requiredCompletion="2" isOneTime="false"> <!-- TODO: start_date=201028	start_time=201125	end_date=700	end_time=500 -->
+ 		<!-- Train 1 Mentee. (Mentorship lasts until the Mentee reaches Lv. 105.) To add a Mentee open the Friend Manager window (Alt+Y) and open the Mentorship tab. -->
+ 		<handler name="mentor" />
+ 		<items>
+@@ -1353,29 +1353,26 @@
+ 			<item id="81874" count="1" /> <!-- Heavenly Talisman Safe Pack - Event -->
+ 		</items>
+ 	</reward>
+-	<!--
+-	<reward id="10003" name="Hunt at Lurin's Secret Workshop" requiredCompletion="1" isMainClassOnly="true" isDualClassOnly="false" isOneTime="false">
+-		Defeat Archlord Lurin at Lurin's Secret Workshop. - Can be completed once a day. - Reset daily at 6:30.
++	<reward id="10003" category="5" name="Hunt at Lurin's Secret Workshop" requiredCompletion="1" isMainClassOnly="false" isDualClassOnly="false" isOneTime="false">
++		<!-- Defeat Archlord Lurin at Lurin's Secret Workshop. - Can be completed once a day. - Reset daily at 6:30. -->
+ 		<handler name="monster">
+ 			<param name="minLevel">105</param>
+ 		</handler>
+ 		<items>
+-			<item id="-200" count="10" /> Clan Reputation
+-			<item id="60909" count="1" /> Illusory Equipment Points - 30
++			<item id="-200" count="10" /> <!-- Clan Reputation -->
++			<item id="60909" count="1" /> <!-- Illusory Equipment Points - 30 -->
+ 		</items>
+ 	</reward>
+-	-->
+-	<!--
+-	<reward id="60000" name="Hunt Lv. 101+ monsters" requiredCompletion="800" isOneTime="false">
+-		 Kill 800 monsters in any hunting zone. (A monster kill counts only when XP is gained from it.)
++	<reward id="60000" category="1" name="Hunt Lv. 101+ monsters" requiredCompletion="800" isOneTime="false">
++		<!-- Kill 800 monsters in any hunting zone. (A monster kill counts only when XP is gained from it.) -->
+ 		<handler name="monster">
+-			<param name="minLevel">101</param>			
++			<param name="minLevel">101</param>
++			<param name="maxLevel">255</param>
+ 		</handler>
+ 		<items>
+-			<item id="-200" count="280" />  Clan Reputation 
+-			<item id="-300" count="1500" />  Fame 
+-			<item id="82305" count="1" />  Beora's Ancient Energy 
++			<item id="-200" count="280" /> <!-- Clan Reputation -->
++			<item id="-300" count="1500" /> <!-- Fame -->
++			<item id="82305" count="1" /> <!-- Beora's Ancient Energy -->
+ 		</items>
+-	</reward> 
+-	-->
++	</reward>
+ </list>
+\ No newline at end of file
+diff --git java/org/l2jmobius/gameserver/entity/actor/Player.java java/org/l2jmobius/gameserver/entity/actor/Player.java
+--- java/org/l2jmobius/gameserver/entity/actor/Player.java
++++ java/org/l2jmobius/gameserver/entity/actor/Player.java
+@@ -2548,6 +2548,13 @@
+ 			return;
+ 		}
+ 		
++		// When manually unequipping an Illusory item from the normal Inventory, remove & destroy it (like Official) without leaving a free item in the bag.
++		if (item.isVirtual() && item.isEquipped())
++		{
++			org.l2jmobius.gameserver.network.serverpackets.virtualItem.ExVirtualItemSystem.onManualUnequip(this, item);
++			return;
++		}
++		
+ 		// Check if the item is in the inventory.
+ 		final ItemLocation itemLocation = item.getItemLocation();
+ 		if ((itemLocation != ItemLocation.INVENTORY) && (itemLocation != ItemLocation.PAPERDOLL))
+
+diff --git java/org/l2jmobius/gameserver/entity/itemcontainer/Inventory.java java/org/l2jmobius/gameserver/entity/itemcontainer/Inventory.java
+--- java/org/l2jmobius/gameserver/entity/itemcontainer/Inventory.java
++++ java/org/l2jmobius/gameserver/entity/itemcontainer/Inventory.java
+@@ -1237,7 +1237,15 @@ public abstract class Inventory extends ItemContainer
+ 		super.addItem(item);
+ 		if (item.isEquipped())
+ 		{
+-			equipItem(item);
++			final int savedSlot = item.getLocationSlot();
++			if (item.isVirtual() && (savedSlot >= 0) && (savedSlot < PAPERDOLL_TOTALSLOTS) && (_paperdoll[savedSlot] == null))
++			{
++				setPaperdollItem(savedSlot, item);
++			}
++			else
++			{
++				equipItem(item);
++			}
+ 		}
+ 	}
+ 	
+@@ -1519,6 +1527,13 @@ public abstract class Inventory extends ItemContainer
+ 						}
+ 					}
+ 				}
++				
++				if (old.isVirtual() && owner.isPlayer() && !org.l2jmobius.gameserver.network.serverpackets.virtualItem.ExVirtualItemSystem.isInternalOperation())
++				{
++					final Player player = owner.asPlayer();
++					player.destroyItem(ItemProcessType.DESTROY, old, player, false);
++					org.l2jmobius.gameserver.network.serverpackets.virtualItem.ExVirtualItemSystem.onVirtualReplaced(player, old, slot);
++				}
+ 			}
+ 			
+ 			// Add new item in slot of paperdoll.
+diff --git java/org/l2jmobius/gameserver/network/serverpackets/pledgeV2/ExPledgeMissionInfo.java java/org/l2jmobius/gameserver/network/serverpackets/pledgeV2/ExPledgeMissionInfo.java
+--- java/org/l2jmobius/gameserver/network/serverpackets/pledgeV2/ExPledgeMissionInfo.java
++++ java/org/l2jmobius/gameserver/network/serverpackets/pledgeV2/ExPledgeMissionInfo.java
+@@ -81,7 +81,7 @@
+ 				status = 0;
+ 			}
+ 			// Missions that don't meet the requirements should be locked.
+-			else if (((reward.getRequiredMissionCompleteId() != 0) && !missions.contains(reward.getRequiredMissionCompleteId())) || (_player.getLevel() < reward.getParams().getInt("minLevel", 0)))
++			else if (((reward.getRequiredMissionCompleteId() != 0) && !missions.contains(reward.getRequiredMissionCompleteId())) || (_player.getLevel() < reward.getParams().getInt("minLevel", 0)) || (_player.getLevel() > reward.getParams().getInt("maxLevel", 255)))
+ 			{
+ 				status = 1;
+ 			}
+
+diff --git java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystem.java java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystem.java
+--- java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystem.java
++++ java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystem.java
+@@ -20,27 +20,67 @@
+  */
+ package org.l2jmobius.gameserver.network.serverpackets.virtualItem;
+ 
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Comparator;
++import java.util.Iterator;
+ import java.util.List;
+ 
+ import org.l2jmobius.commons.network.buffer.WriteBuffer;
++import org.l2jmobius.commons.threads.ThreadPool;
+ import org.l2jmobius.gameserver.config.IllusoryEquipmentConfig;
+ import org.l2jmobius.gameserver.data.holders.VirtualItemHolder;
++import org.l2jmobius.gameserver.data.xml.ItemData;
+ import org.l2jmobius.gameserver.data.xml.SkillData;
+ import org.l2jmobius.gameserver.data.xml.VirtualItemData;
+ import org.l2jmobius.gameserver.entity.actor.Player;
++import org.l2jmobius.gameserver.entity.item.ItemTemplate;
++import org.l2jmobius.gameserver.entity.item.enums.BodyPart;
++import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
+ import org.l2jmobius.gameserver.entity.item.instance.Item;
++import org.l2jmobius.gameserver.entity.itemcontainer.Inventory;
+ import org.l2jmobius.gameserver.mechanics.skill.Skill;
++import org.l2jmobius.gameserver.mechanics.skill.SkillConditionScope;
++import org.l2jmobius.gameserver.mechanics.skill.enums.SkillFinishType;
+ import org.l2jmobius.gameserver.mechanics.variables.PlayerVariables;
+ import org.l2jmobius.gameserver.network.GameClient;
+ import org.l2jmobius.gameserver.network.ServerPackets;
+-import org.l2jmobius.gameserver.network.serverpackets.InventoryUpdate;
++import org.l2jmobius.gameserver.network.SystemMessageId;
++import org.l2jmobius.gameserver.network.serverpackets.ExUserInfoEquipSlot;
+ import org.l2jmobius.gameserver.network.serverpackets.ServerPacket;
+ 
+ /**
+- * @author CostyKiller
++ * Illusory Equipment (Virtual Item System).<br>
++ * Accepts the catalog data (main/sub/item/enchant/cost) sent by the client and uses VirtualItemData.xml as fallback / cost validation.
++ * @author CostyKiller, Notorion
++ * @since 2026-12-01
+  */
+ public class ExVirtualItemSystem extends ServerPacket
+ {
++	private static final String VAR_EQUIPPED = "ILLUSORY_EQUIPPED_ITEMS";
++	
++	private static class Entry
++	{
++		int main;
++		int sub;
++		int slot;
++		int cost;
++		int itemId;
++		int enchant;
++		boolean skill;
++		
++		String key()
++		{
++			if (skill)
++			{
++				return "SKILL#" + slot;
++			}
++			
++			final ItemTemplate template = ItemData.getInstance().getTemplate(itemId);
++			return (template == null ? "NONE" : template.getBodyPart().name()) + "#" + slot;
++		}
++	}
++	
+ 	private final Player _player;
+ 	private final int _type;
+ 	private final int _selectIndexMain;
+@@ -48,6 +88,26 @@
+ 	private final long _selectSlot;
+ 	private final List<VirtualItemHolder> _updateVisItemInfo;
+ 	
++	private List<Entry> _active = new ArrayList<>();
++	private int _used = 0;
++	
++	public static int getPointCap(Player player)
++	{
++		if ((player == null) || !IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_ENABLED)
++		{
++			return 0;
++		}
++		
++		return IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_POINTS_LIMIT + player.getVariables().getInt("ILLUSORY_POINTS_BONUS", 0);
++	}
++	
++	private static final ThreadLocal<Boolean> INTERNAL_OP = ThreadLocal.withInitial(() -> Boolean.FALSE);
++	
++	public static boolean isInternalOperation()
++	{
++		return INTERNAL_OP.get();
++	}
++	
+ 	public ExVirtualItemSystem(Player player, int type, int selectIndexMain, int selectIndexSub, long selectSlot, List<VirtualItemHolder> updateVisItemInfo)
+ 	{
+ 		_player = player;
+@@ -55,160 +115,692 @@
+ 		_selectIndexMain = selectIndexMain;
+ 		_selectIndexSub = selectIndexSub;
+ 		_selectSlot = selectSlot;
+-		_updateVisItemInfo = updateVisItemInfo;
+-	}
+-	
+-	@Override
+-	public void writeImpl(GameClient client, WriteBuffer buffer)
+-	{
+-		ServerPackets.EX_VIRTUALITEM_SYSTEM.writeId(this, buffer);
+-		final int illusoryPointsAcquired = _player.getVariables().getInt(PlayerVariables.ILLUSORY_POINTS_ACQUIRED, 0);
+-		final int illusoryPointsUsed = _player.getVariables().getInt(PlayerVariables.ILLUSORY_POINTS_USED, 0);
+-		
+-		// These values should be taken from a db table.
+-		int testIndex = 3; // tested values 1 / 2 / 3 / 4
+-		int testIndexSub = 4;
+-		int testSlot = 1; // tested values 1 / 2 / 3
+-		
+-		if (_type == 1)// XXX Read existing virtual items.
+-		{
+-			buffer.writeByte(_type); // var int cType;
+-			buffer.writeByte(true); // var int cResult;
+-			buffer.writeInt(IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_DURATION * 2592000); // Event ending time (2592000 = 30 days in milis)
+-			buffer.writeInt(illusoryPointsAcquired); // var int nTotalGetVISPoint;
+-			buffer.writeInt(illusoryPointsUsed); // var int nTotalUsedVISPoint;
+-			buffer.writeInt(_selectIndexMain); // var int nSelectIndexMain;
+-			buffer.writeInt(_selectIndexSub); // var int nSelectIndexSub;
+-			buffer.writeLong(_selectSlot); // var int nSelectSlot;
++		_updateVisItemInfo = updateVisItemInfo == null ? Collections.emptyList() : updateVisItemInfo;
++		synchronized (_player)
++		{
++			INTERNAL_OP.set(Boolean.TRUE);
++			try
++			{
++				apply();
++			}
++			finally
++			{
++				INTERNAL_OP.set(Boolean.FALSE);
++			}
++		}
++	}
++	
++	// Persistence: main,sub,slot,cost,itemId,enchant,skill(0/1);...
++	
++	private static List<Entry> loadSaved(Player player)
++	{
++		final List<Entry> list = new ArrayList<>();
++		final String raw = player.getVariables().getString(VAR_EQUIPPED, "");
++		if (raw.isEmpty())
++		{
++			return list;
++		}
++		
++		for (String part : raw.split(";"))
++		{
++			final String[] seg = part.split(",");
++			if (seg.length < 7)
++			{
++				continue;
++			}
+ 			
+-			// for (VirtualItemHolder virtualItem : _updateVisItemInfo)
+-			// VirtualItemHolder(_nIndexMain, _nIndexSub, _nSlot, _nCostVISPoint, _nItemClass, _nEnchant);
+-			// virtual Item infos from xml ??
++			try
++			{
++				final Entry e = new Entry();
++				e.main = Integer.parseInt(seg[0]);
++				e.sub = Integer.parseInt(seg[1]);
++				e.slot = Integer.parseInt(seg[2]);
++				e.cost = Integer.parseInt(seg[3]);
++				e.itemId = Integer.parseInt(seg[4]);
++				e.enchant = Integer.parseInt(seg[5]);
++				e.skill = Integer.parseInt(seg[6]) == 1;
++				if ((e.main > 0) && (e.itemId > 0))
++				{
++					list.add(e);
++				}
++			}
++			catch (NumberFormatException ignored)
++			{
++			}
++		}
++		
++		return list;
++	}
++	
++	private static void saveList(Player player, List<Entry> list)
++	{
++		if (list.isEmpty())
++		{
++			player.getVariables().remove(VAR_EQUIPPED);
++			return;
++		}
++		
++		final StringBuilder sb = new StringBuilder();
++		for (Entry e : list)
++		{
++			if (sb.length() > 0)
++			{
++				sb.append(';');
++			}
++			sb.append(e.main).append(',').append(e.sub).append(',').append(e.slot).append(',').append(e.cost).append(',').append(e.itemId).append(',').append(e.enchant).append(',').append(e.skill ? 1 : 0);
++		}
++		player.getVariables().set(VAR_EQUIPPED, sb.toString());
++	}
++	
++	/**
++	 * Called when a player manually unequips an Illusory item from the normal Inventory window.<br>
++	 * Removes it from paperdoll and destroys it (never leaves a free real item in the bag),<br>
++	 * then syncs ILLUSORY_EQUIPPED_ITEMS and ILLUSORY_POINTS_USED.
++	 */
++	public static void onManualUnequip(Player player, Item item)
++	{
++		if ((player == null) || (item == null) || !item.isVirtual())
++		{
++			return;
++		}
++		
++		synchronized (player)
++		{
++			INTERNAL_OP.set(Boolean.TRUE);
++			try
++			{
++				final int pdollSlot = item.getLocationSlot();
++				if (item.isEquipped())
++				{
++					player.getInventory().unEquipItemInSlotAndRecord(pdollSlot);
++				}
++				player.destroyItem(ItemProcessType.DESTROY, item, player, false);
++				syncRemovedVirtualEntry(player, item, pdollSlot);
++				
++				player.flushInventoryUpdate();
++				player.sendItemList();
++				player.broadcastUserInfo();
++				player.sendPacket(new ExUserInfoEquipSlot(player));
++			}
++			finally
++			{
++				INTERNAL_OP.set(Boolean.FALSE);
++			}
++		}
++	}
++	
++	/**
++	 * Called when a virtual item is automatically unequipped from a paperdoll slot (e.g. replaced by a real item).
++	 */
++	public static void onVirtualReplaced(Player player, Item item, int pdollSlot)
++	{
++		if ((player == null) || (item == null) || !item.isVirtual() || isInternalOperation())
++		{
++			return;
++		}
++		
++		synchronized (player)
++		{
++			syncRemovedVirtualEntry(player, item, pdollSlot);
++			player.flushInventoryUpdate();
++			player.sendItemList();
++		}
++	}
++	
++	private static void syncRemovedVirtualEntry(Player player, Item item, int pdollSlot)
++	{
++		final List<Entry> list = loadSaved(player);
++		final int slotIdx = paperdollToVirtualSlot(item.getTemplate().getBodyPart(), pdollSlot);
++		boolean removed = false;
++		final Iterator<Entry> it = list.iterator();
++		while (it.hasNext())
++		{
++			final Entry e = it.next();
++			if (!e.skill && (e.itemId == item.getId()) && ((slotIdx <= 0) || (e.slot == slotIdx)))
++			{
++				it.remove();
++				removed = true;
++				break;
++			}
++		}
++		if (!removed)
++		{
++			final Iterator<Entry> it2 = list.iterator();
++			while (it2.hasNext())
++			{
++				final Entry e = it2.next();
++				if (!e.skill && (e.itemId == item.getId()))
++				{
++					it2.remove();
++					removed = true;
++					break;
++				}
++			}
++		}
++		
++		if (removed)
++		{
++			saveList(player, list);
++			int used = 0;
++			for (Entry e : list)
++			{
++				used += e.cost;
++			}
++			player.getVariables().set(PlayerVariables.ILLUSORY_POINTS_USED, used);
++			player.sendPacket(new ExVirtualItemSystemBaseInfo(player));
++			player.sendPacket(new ExVirtualItemSystemPointInfo(player, getPointCap(player) - used));
++		}
++	}
++	
++	private static int paperdollToVirtualSlot(BodyPart bp, int pdollSlot)
++	{
++		switch (bp)
++		{
++			case LR_EAR:
++			case R_EAR:
++			case L_EAR:
++				return pdollSlot == Inventory.PAPERDOLL_LEAR ? 2 : (pdollSlot == Inventory.PAPERDOLL_REAR ? 1 : 0);
++			case LR_FINGER:
++			case R_FINGER:
++			case L_FINGER:
++				return pdollSlot == Inventory.PAPERDOLL_LFINGER ? 2 : (pdollSlot == Inventory.PAPERDOLL_RFINGER ? 1 : 0);
++			case BROOCH_JEWEL:
++				return ((pdollSlot >= Inventory.PAPERDOLL_BROOCH_JEWEL1) && (pdollSlot <= Inventory.PAPERDOLL_BROOCH_JEWEL6)) ? (pdollSlot - Inventory.PAPERDOLL_BROOCH_JEWEL1 + 1) : 0;
++			case AGATHION:
++				return ((pdollSlot >= Inventory.PAPERDOLL_AGATHION1) && (pdollSlot <= Inventory.PAPERDOLL_AGATHION5)) ? (pdollSlot - Inventory.PAPERDOLL_AGATHION1 + 1) : 0;
++			case DECO:
++				return ((pdollSlot >= Inventory.PAPERDOLL_DECO1) && (pdollSlot <= Inventory.PAPERDOLL_DECO6)) ? (pdollSlot - Inventory.PAPERDOLL_DECO1 + 1) : 0;
++			default:
++				return 0;
++		}
++	}
++	
++	private int resolveTargetPaperdollSlot(Entry e)
++	{
++		final ItemTemplate template = ItemData.getInstance().getTemplate(e.itemId);
++		if (template == null)
++		{
++			return -1;
++		}
++		
++		switch (template.getBodyPart())
++		{
++			case LR_EAR:
++			case R_EAR:
++			case L_EAR:
++			{
++				if (e.slot == 1)
++				{
++					return Inventory.PAPERDOLL_REAR;
++				}
++				if (e.slot == 2)
++				{
++					return Inventory.PAPERDOLL_LEAR;
++				}
++				return -1;
++			}
++			case LR_FINGER:
++			case R_FINGER:
++			case L_FINGER:
++			{
++				if (e.slot == 1)
++				{
++					return Inventory.PAPERDOLL_RFINGER;
++				}
++				if (e.slot == 2)
++				{
++					return Inventory.PAPERDOLL_LFINGER;
++				}
++				return -1;
++			}
++			case BROOCH_JEWEL:
++			{
++				if (_player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_BROOCH) == null)
++				{
++					return -2;
++				}
++				if ((e.slot >= 1) && (e.slot <= 6))
++				{
++					return e.slot <= _player.getInventory().getBroochJewelSlots() ? (Inventory.PAPERDOLL_BROOCH_JEWEL1 + (e.slot - 1)) : -2;
++				}
++				return -1;
++			}
++			case AGATHION:
++			{
++				if (_player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_LBRACELET) == null)
++				{
++					return -2;
++				}
++				if ((e.slot >= 1) && (e.slot <= 5))
++				{
++					return e.slot <= _player.getInventory().getAgathionSlots() ? (Inventory.PAPERDOLL_AGATHION1 + (e.slot - 1)) : -2;
++				}
++				return -1;
++			}
++			case DECO:
++			{
++				if (_player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RBRACELET) == null)
++				{
++					return -2;
++				}
++				if ((e.slot >= 1) && (e.slot <= 6))
++				{
++					return e.slot <= _player.getInventory().getTalismanSlots() ? (Inventory.PAPERDOLL_DECO1 + (e.slot - 1)) : -2;
++				}
++				return -1;
++			}
++			default:
++			{
++				return -1;
++			}
++		}
++	}
++	
++	// Request -> Entry
++	
++	private Entry buildEntry(int main, int sub, int slot)
++	{
++		if (main <= 0)
++		{
++			return null;
++		}
++		
++		final VirtualItemHolder xml = VirtualItemData.getInstance().getVirtualItem(main, sub);
++		if (xml == null)
++		{
++			return null;
++		}
++		
++		final Entry e = new Entry();
++		e.main = main;
++		e.sub = sub;
++		e.slot = slot;
++		e.itemId = xml.getItemId();
++		e.enchant = xml.getEnchant();
++		if (e.itemId <= 0)
++		{
++			return null;
++		}
++		
++		e.skill = xml.getSlot() == 0;
++		if (e.skill && (SkillData.getInstance().getMaxLevel(e.itemId) <= 0))
++		{
++			return null;
++		}
++		
++		if (!e.skill && (ItemData.getInstance().getTemplate(e.itemId) == null))
++		{
++			return null;
++		}
++		
++		int cost = xml.getCostVISPoint();
++		if (sub > 0)
++		{
++			int sum = 0;
++			for (int i = 1; i <= sub; i++)
++			{
++				final VirtualItemHolder h = VirtualItemData.getInstance().getVirtualItem(main, i);
++				if (h == null)
++				{
++					return null;
++				}
++				sum += h.getCostVISPoint();
++			}
++			cost = sum;
++		}
++		
++		e.cost = Math.max(0, cost);
++		return e;
++	}
++	
++	// Apply / remove on the player
++	
++	private static boolean hasSkillInList(List<Entry> list, int skillId)
++	{
++		for (Entry e : list)
++		{
++			if (e.skill && (e.itemId == skillId))
++			{
++				return true;
++			}
++		}
++		return false;
++	}
++	
++	private void removeEntry(Entry e)
++	{
++		if (e.skill)
++		{
++			_player.getEffectList().stopSkillEffects(SkillFinishType.REMOVED, e.itemId);
++			final Skill known = _player.getKnownSkill(e.itemId);
++			if (known != null)
++			{
++				_player.removeSkill(known, true);
++			}
++			return;
++		}
++		
++		final int targetSlot = resolveTargetPaperdollSlot(e);
++		Item found = null;
++		if (targetSlot >= 0)
++		{
++			final Item inSlot = _player.getInventory().getPaperdollItem(targetSlot);
++			if ((inSlot != null) && inSlot.isVirtual() && (inSlot.getId() == e.itemId))
++			{
++				found = inSlot;
++			}
++		}
++		
++		if (found == null)
++		{
++			for (Item item : new ArrayList<>(_player.getInventory().getItems()))
++			{
++				if (item.isVirtual() && (item.getId() == e.itemId))
++				{
++					if (item.isEquipped())
++					{
++						found = item;
++						break;
++					}
++					if (found == null)
++					{
++						found = item;
++					}
++				}
++			}
++		}
++		
++		if (found != null)
++		{
++			if (found.isEquipped())
++			{
++				_player.getInventory().unEquipItemInSlotAndRecord(found.getLocationSlot());
++			}
++			_player.destroyItem(ItemProcessType.DESTROY, found, _player, false);
++		}
++	}
++	
++	private void removeAllVirtual(List<Entry> list)
++	{
++		for (Entry e : list)
++		{
++			if (e.skill)
++			{
++				removeEntry(e);
++			}
++		}
++		
++		for (Item item : new ArrayList<>(_player.getInventory().getItems()))
++		{
++			if (item.isVirtual())
++			{
++				if (item.isEquipped())
++				{
++					_player.getInventory().unEquipItemInSlotAndRecord(item.getLocationSlot());
++				}
++				_player.destroyItem(ItemProcessType.DESTROY, item, _player, false);
++			}
++		}
++	}
++	
++	private boolean applyEntry(Entry e)
++	{
++		if (e.skill)
++		{
++			final Skill skill = SkillData.getInstance().getSkill(e.itemId, Math.max(1, e.enchant));
++			if ((skill == null) || !skill.checkConditions(SkillConditionScope.GENERAL, _player, _player))
++			{
++				return false;
++			}
++			_player.getEffectList().stopSkillEffects(SkillFinishType.REMOVED, e.itemId);
++			if (skill.isPassive())
++			{
++				_player.addSkill(skill, true);
++			}
++			else
++			{
++				skill.applyEffects(_player, _player);
++			}
++			return true;
++		}
++		
++		final int targetSlot = resolveTargetPaperdollSlot(e);
++		if (targetSlot == -2)
++		{
++			return false;
++		}
++		
++		final Item item = _player.getInventory().addItem(ItemProcessType.REWARD, e.itemId, 1, _player, null, false);
++		if (item == null)
++		{
++			return false;
++		}
++		
++		item.setVirtual(true);
++		if (e.enchant > 0)
++		{
++			item.setEnchantLevel(e.enchant);
++		}
++		
++		if (targetSlot >= 0)
++		{
++			final Item existing = _player.getInventory().getPaperdollItem(targetSlot);
++			if ((existing != null) && existing.isVirtual())
++			{
++				_player.getInventory().unEquipItemInSlotAndRecord(targetSlot);
++				_player.destroyItem(ItemProcessType.DESTROY, existing, _player, false);
++			}
++			_player.getInventory().setPaperdollItem(targetSlot, item);
++		}
++		else
++		{
++			_player.getInventory().equipItemAndRecord(item);
++		}
++		
++		if (!item.isEquipped())
++		{
++			_player.destroyItem(ItemProcessType.DESTROY, item, _player, false);
++			return false;
++		}
++		
++		return true;
++	}
++	
++	private void apply()
++	{
++		List<Entry> list = loadSaved(_player);
++		final int acquired = _player.getVariables().getInt(PlayerVariables.ILLUSORY_POINTS_ACQUIRED, 0);
++		boolean changed = false;
++		
++		if (_type == 3)
++		{
++			if (_selectIndexMain <= 0)
++			{
++				removeAllVirtual(list);
++				list = new ArrayList<>();
++				changed = true;
++			}
++			else
++			{
++				final List<Entry> toRemove = new ArrayList<>();
++				final Iterator<Entry> it = list.iterator();
++				while (it.hasNext())
++				{
++					final Entry e = it.next();
++					if ((e.main == _selectIndexMain) && ((e.slot == (int) _selectSlot) || (_selectSlot == 0)))
++					{
++						toRemove.add(e);
++						it.remove();
++						changed = true;
++					}
++				}
++				for (Entry e : toRemove)
++				{
++					if (!e.skill || !hasSkillInList(list, e.itemId))
++					{
++						removeEntry(e);
++					}
++				}
++			}
++		}
++		else if (_type == 2)
++		{
++			final List<Entry> requests = new ArrayList<>();
++			if (!_updateVisItemInfo.isEmpty())
++			{
++				for (VirtualItemHolder h : _updateVisItemInfo)
++				{
++					final Entry e = buildEntry(h.getIndexMain(), h.getIndexSub(), (int) h.getSlot());
++					if (e != null)
++					{
++						requests.add(e);
++					}
++				}
++			}
++			else if (_selectIndexMain > 0)
++			{
++				final Entry e = buildEntry(_selectIndexMain, _selectIndexSub, (int) _selectSlot);
++				if (e != null)
++				{
++					requests.add(e);
++				}
++			}
+ 			
+-			buffer.writeInt(1); // equipment array size
+-			buffer.writeInt(testIndex); // var int nIndexMain;
+-			buffer.writeInt(testIndexSub); // var int nIndexSub;
+-			buffer.writeInt(testSlot); // var int nSlot;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getCostVISPoint()); // var int _nCostVISPoint;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getItemId()); // var int nItemClass;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getEnchant()); // var int nEnchant;
+-			
+-			buffer.writeInt(2); // equipment array size
+-			buffer.writeInt(testIndex); // var int nIndexMain;
+-			buffer.writeInt(testIndexSub); // var int nIndexSub;
+-			buffer.writeInt(2); // var int nSlot;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getCostVISPoint()); // var int _nCostVISPoint;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getItemId()); // var int nItemClass;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getEnchant()); // var int nEnchant;
+-			
+-			buffer.writeInt(3); // equipment array size
+-			buffer.writeInt(testIndex); // var int nIndexMain;
+-			buffer.writeInt(testIndexSub); // var int nIndexSub;
+-			buffer.writeInt(3); // var int nSlot;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getCostVISPoint()); // var int _nCostVISPoint;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getItemId()); // var int nItemClass;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getEnchant()); // var int nEnchant;
+-		}
+-		else if (_type == 2) // XXX Reset all.
+-		{
+-			// Reset all used points
+-			_player.getVariables().set(PlayerVariables.ILLUSORY_POINTS_USED, 0); // Total Illusory Points used
+-			buffer.writeByte(_type); // var int cType;
+-			buffer.writeByte(true); // var int cResult;
+-			buffer.writeInt(IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_DURATION * 2592000); // Event ending time (2592000 = 30 days in milis)
+-			buffer.writeInt(illusoryPointsAcquired); // var int nTotalGetVISPoint;
+-			buffer.writeInt(illusoryPointsUsed); // var int nTotalUsedVISPoint;
+-			buffer.writeInt(IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_POINTS_LIMIT); // max available points default 600
+-			
+-			buffer.writeInt(3); // equipment array size
+-			buffer.writeInt(testIndex); // var int nIndexMain;
+-			buffer.writeInt(testIndexSub); // var int nIndexSub;
+-			buffer.writeInt(3); // var int nSlot;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getCostVISPoint()); // var int _nCostVISPoint;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getItemId()); // var int nItemClass;
+-			buffer.writeInt(VirtualItemData.getInstance().getVirtualItem(testIndex).getEnchant()); // var int nEnchant;
+-		}
+-		
+-		else if (_type == 3) // XXX Update virtual items
+-		{
+-			buffer.writeByte(_type); // var int cType;
+-			buffer.writeByte(true); // var int cResult;
+-			buffer.writeInt(IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_DURATION * 2592000); // Event ending time (2592000 = 30 days in milis)
+-			buffer.writeInt(illusoryPointsAcquired); // var int nTotalGetVISPoint;
+-			buffer.writeInt(illusoryPointsUsed); // var int nTotalUsedVISPoint;
+-			buffer.writeInt(_selectIndexMain); // var int nSelectIndexMain;
+-			buffer.writeInt(_selectIndexSub); // var int nSelectIndexSub;
+-			buffer.writeLong(_selectSlot); // var int nSelectSlot;
+-			for (VirtualItemHolder virtualItem : _updateVisItemInfo)
+-			{
+-				// Item info
+-				buffer.writeInt(virtualItem.getIndexMain()); // var int nIndexMain;
+-				buffer.writeInt(virtualItem.getIndexSub()); // var int nIndexSub;
+-				buffer.writeLong(virtualItem.getSlot()); // var int nSlot;
+-				buffer.writeInt(virtualItem.getCostVISPoint()); // var int nCostVISPoint;
+-				buffer.writeInt(virtualItem.getItemId()); // var int nItemClass;
+-				buffer.writeInt(virtualItem.getEnchant()); // var int nEnchant;
++			if (!requests.isEmpty())
++			{
++				final List<Entry> next = new ArrayList<>(list);
++				final List<Entry> replaced = new ArrayList<>();
++				boolean hasDuplicateEffect = false;
++				for (Entry r : requests)
++				{
++					final Iterator<Entry> it = next.iterator();
++					while (it.hasNext())
++					{
++						final Entry old = it.next();
++						if (old.key().equals(r.key()) || ((old.main == r.main) && (old.slot == r.slot)))
++						{
++							replaced.add(old);
++							it.remove();
++						}
++						else if (old.main == r.main)
++						{
++							hasDuplicateEffect = true;
++						}
++					}
++					next.add(r);
++				}
+ 				
+-				// TODO: Add a item/skill check
+-				if (virtualItem.getItemId() != 0)
+-				{
+-					_player.sendMessage("Item Class: " + virtualItem.getItemId());
+-					
+-					// Debug.
+-					if (IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_DEBUG_ENABLED)
++				int total = 0;
++				for (Entry e : next)
++				{
++					total += e.cost;
++				}
++				
++				if ((total > acquired) || (total > getPointCap(_player)))
++				{
++					_player.sendPacket(SystemMessageId.YOU_CANNOT_COMPLETE_THE_PURCHASE_AS_YOU_DO_NOT_HAVE_ENOUGH_ILLUSORY_EQUIPMENT_POINTS);
++				}
++				else
++				{
++					for (Entry old : replaced)
+ 					{
+-						_player.sendMessage("ExVirtualItemSystem ----------------------------");
+-						_player.sendMessage("cType:" + _type);
+-						_player.sendMessage("nSelectIndexMain:" + _selectIndexMain);
+-						_player.sendMessage("nSelectIndexSub:" + _selectIndexSub);
+-						_player.sendMessage("nIndexMain:" + virtualItem.getIndexMain());
+-						_player.sendMessage("nIndexSub:" + virtualItem.getIndexSub());
+-						_player.sendMessage("nSlot:" + virtualItem.getSlot());
+-						_player.sendMessage("Item/Skill Cost:" + virtualItem.getCostVISPoint());
+-						_player.sendMessage("Item/Skill Id:" + virtualItem.getItemId());
+-						_player.sendMessage("Item/Skill Enchant:" + virtualItem.getEnchant());
+-						_player.sendMessage("------------------------------------------------");
+-					}
+-					
+-					// XXX Skills have always slot 123.
+-					if ((virtualItem.getSlot() == 1) || (virtualItem.getSlot() == 2) || (virtualItem.getSlot() == 3))
+-					{
+-						// Skill
+-						final Skill skill = SkillData.getInstance().getSkill(virtualItem.getItemId(), virtualItem.getEnchant());
+-						if (skill != null)
++						if (!old.skill || !hasSkillInList(next, old.itemId))
+ 						{
+-							_player.addSkill(skill, true);
+-							_player.sendSkillList();
++							removeEntry(old);
+ 						}
+ 					}
+ 					
+-					// armors/weapons slot 0
+-					// agathions/brooch jewels slot 4
+-					// talismans slot 5
+-					else
++					requests.sort(Comparator.comparingInt(r -> r.main));
++					boolean appliedAny = false;
++					for (Entry r : requests)
+ 					{
+-						// Item
+-						final Item visItem = new Item(virtualItem.getItemId());
+-						visItem.setCount(1);
+-						visItem.setEnchantLevel(virtualItem.getEnchant());
+-						visItem.setOwnerId(_player.getObjectId());
+-						visItem.setVirtual(true);
+-						_player.getInventory().equipItem(visItem);
+-						
+-						// Send packets
+-						final InventoryUpdate iu = new InventoryUpdate();
+-						iu.addModifiedItem(visItem);
+-						_player.sendInventoryUpdate(iu);
+-						_player.broadcastInfo();
++						if (!applyEntry(r))
++						{
++							next.remove(r);
++						}
++						else
++						{
++							appliedAny = true;
++						}
+ 					}
+ 					
+-					// Addd used points to var
+-					_player.getVariables().set(PlayerVariables.ILLUSORY_POINTS_USED, _player.getVariables().getInt(PlayerVariables.ILLUSORY_POINTS_USED, 0) + virtualItem.getCostVISPoint()); // Total Illusory Points used
+-				}
+-			}
++					if (appliedAny && !hasDuplicateEffect)
++					{
++						_player.sendPacket(SystemMessageId.THE_SELECTED_ILLUSORY_EFFECT_IS_APPLIED);
++					}
++					
++					list = next;
++					changed = true;
++				}
++			}
++		}
++		
++		int used = 0;
++		for (Entry e : list)
++		{
++			used += e.cost;
++		}
++		
++		if (changed)
++		{
++			saveList(_player, list);
++			_player.getVariables().set(PlayerVariables.ILLUSORY_POINTS_USED, used);
++			refreshPlayer();
++		}
++		else
++		{
++			used = _player.getVariables().getInt(PlayerVariables.ILLUSORY_POINTS_USED, 0);
++		}
++		
++		_active = list;
++		_used = used;
++	}
++	
++	private void refreshPlayer()
++	{
++		final Player player = _player;
++		player.flushInventoryUpdate();
++		player.sendSkillList();
++		player.sendItemList();
++		player.broadcastUserInfo();
++		player.broadcastInfo();
++		
++		ThreadPool.schedule(() ->
++		{
++			if (player.isOnline())
++			{
++				player.sendPacket(new ExUserInfoEquipSlot(player));
++				player.sendPacket(new ExVirtualItemSystem(player, 1, 0, 0, 0, null));
++			}
++		}, 600);
++	}
++	
++	@Override
++	public void writeImpl(GameClient client, WriteBuffer buffer)
++	{
++		ServerPackets.EX_VIRTUALITEM_SYSTEM.writeId(this, buffer);
++		final int acquired = _player.getVariables().getInt(PlayerVariables.ILLUSORY_POINTS_ACQUIRED, 0);
++		
++		buffer.writeByte(_type);
++		buffer.writeByte(true);
++		buffer.writeInt(IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_DURATION * 2592000);
++		buffer.writeInt(Math.min(acquired, getPointCap(_player)));
++		buffer.writeInt(_used);
++		buffer.writeInt(_selectIndexMain);
++		buffer.writeInt(_selectIndexSub);
++		buffer.writeLong(_selectSlot);
++		buffer.writeInt(_active.size());
++		for (Entry e : _active)
++		{
++			buffer.writeInt(e.main);
++			buffer.writeInt(e.sub);
++			buffer.writeInt(e.slot);
++			buffer.writeInt(e.cost);
++			buffer.writeInt(e.itemId);
++			buffer.writeInt(e.enchant);
+ 		}
+ 		
+ 		_player.sendPacket(new ExVirtualItemSystemBaseInfo(_player));
+-		_player.sendPacket(new ExVirtualItemSystemPointInfo(_player, IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_POINTS_LIMIT - _player.getVariables().getInt(PlayerVariables.ILLUSORY_POINTS_USED, 0)));
++		_player.sendPacket(new ExVirtualItemSystemPointInfo(_player, getPointCap(_player) - _used));
+ 	}
+ }
+diff --git java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystemBaseInfo.java java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystemBaseInfo.java
+--- java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystemBaseInfo.java
++++ java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystemBaseInfo.java
+@@ -55,8 +55,8 @@
+ 	{
+ 		ServerPackets.EX_VIRTUALITEM_SYSTEM_BASE_INFO.writeId(this, buffer);
+ 		buffer.writeInt((int) _virtualItemEventEnd);
+-		buffer.writeInt(_illusoryPointsAcquired); // Total Illusory Points acquired
++		buffer.writeInt(Math.min(_illusoryPointsAcquired, ExVirtualItemSystem.getPointCap(_player))); // Total Illusory Points acquired
+ 		buffer.writeInt(_illusoryPointsUsed); // Total Illusory Points used
+-		buffer.writeInt(IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_POINTS_LIMIT); // max available points default 600
++		buffer.writeInt(ExVirtualItemSystem.getPointCap(_player)); // max available points
+ 	}
+ }
+diff --git java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystemPointInfo.java java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystemPointInfo.java
+--- java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystemPointInfo.java
++++ java/org/l2jmobius/gameserver/network/serverpackets/virtualItem/ExVirtualItemSystemPointInfo.java
+@@ -51,8 +51,8 @@
+ 	{
+ 		ServerPackets.EX_VIRTUALITEM_SYSTEM_POINT_INFO.writeId(this, buffer);
+ 		buffer.writeInt(_illusoryPointsDiff); // var int nDiffPoint;
+-		buffer.writeInt(_illusoryPointsAcquired); // var int nTotalGetVISPoint; Total Illusory Points acquired
++		buffer.writeInt(Math.min(_illusoryPointsAcquired, ExVirtualItemSystem.getPointCap(_player))); // var int nTotalGetVISPoint; Total Illusory Points acquired
+ 		buffer.writeInt(_illusoryPointsUsed); // var int nTotalUsedVISPoint; Total Illusory Points used
+-		buffer.writeInt(IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_EVENT_POINTS_LIMIT); // // var int nVISMaxPoint; max available points default 600
++		buffer.writeInt(ExVirtualItemSystem.getPointCap(_player)); // var int nVISMaxPoint; max available points
+ 	}
+ }
+diff --git java/org/l2jmobius/gameserver/network/clientpackets/virtualItem/RequestExVirtualItemSystem.java java/org/l2jmobius/gameserver/network/clientpackets/virtualItem/RequestExVirtualItemSystem.java
+--- java/org/l2jmobius/gameserver/network/clientpackets/virtualItem/RequestExVirtualItemSystem.java
++++ java/org/l2jmobius/gameserver/network/clientpackets/virtualItem/RequestExVirtualItemSystem.java
+@@ -38,12 +38,6 @@ public class RequestExVirtualItemSystem extends ClientPacket
+ 	private int _selectIndexMain;
+ 	private int _selectIndexSub;
+ 	private long _selectSlot;
+-	// private int _indexMain;
+-	// private int _indexSub;
+-	// private long _slot;
+-	// private int _costVISPoint;
+-	// private int _itemClass;
+-	// private int _enchant;
+ 	private final List<VirtualItemHolder> _updateVisItemInfo = new ArrayList<>();
+ 	
+ 	@Override
+@@ -53,16 +47,21 @@ public class RequestExVirtualItemSystem extends ClientPacket
+ 		_selectIndexMain = readInt();
+ 		_selectIndexSub = readInt();
+ 		_selectSlot = readInt();
+-		readShort(); // Always 26
+-		// _indexMain = readInt();
+-		// _indexSub = readInt();
+-		// _slot = readInt();
+-		// _costVISPoint = readInt();
+-		// _itemClass = readInt();
+-		// _enchant = readInt();
++		if (remaining() >= 2)
++		{
++			readShort(); // Always 26
++		}
+ 		
+-		// final VirtualItemHolder virtualItem = new VirtualItemHolder(_nIndexMain, _nSlot, _nIndexSub, _nItemClass, _nEnchant, _nCostVISPoint);
+-		// _updateVisItemInfo.add(virtualItem);
++		while (remaining() >= 24)
++		{
++			final int indexMain = readInt();
++			final int indexSub = readInt();
++			final int slot = readInt();
++			final int costVISPoint = readInt();
++			final int itemClass = readInt();
++			final int enchant = readInt();
++			_updateVisItemInfo.add(new VirtualItemHolder(indexMain, slot, indexSub, itemClass, enchant, costVISPoint));
++		}
+ 	}
+ 	
+ 	@Override
+diff --git java/org/l2jmobius/gameserver/data/xml/VirtualItemData.java java/org/l2jmobius/gameserver/data/xml/VirtualItemData.java
+--- java/org/l2jmobius/gameserver/data/xml/VirtualItemData.java
++++ java/org/l2jmobius/gameserver/data/xml/VirtualItemData.java
+@@ -44,6 +44,7 @@ public class VirtualItemData implements IXmlReader
+ 	private static final Logger LOGGER = Logger.getLogger(VirtualItemData.class.getName());
+ 	
+ 	private static final Map<Integer, VirtualItemHolder> VIRTUAL_ITEMS = new HashMap<>();
++	private static final Map<Integer, Map<Integer, VirtualItemHolder>> VIRTUAL_ITEM_STATS = new HashMap<>();
+ 	
+ 	protected VirtualItemData()
+ 	{
+@@ -57,6 +58,7 @@ public class VirtualItemData implements IXmlReader
+ 	public void load()
+ 	{
+ 		VIRTUAL_ITEMS.clear();
++		VIRTUAL_ITEM_STATS.clear();
+ 		
+ 		if (IllusoryEquipmentConfig.ILLUSORY_EQUIPMENT_ENABLED)
+ 		{
+@@ -109,6 +111,10 @@ public class VirtualItemData implements IXmlReader
+ 								itemId = parseInteger(attrs, "itemId");
+ 								enchant = parseInteger(attrs, "enchant");
+ 								costVISPoint = parseInteger(attrs, "costVISPoint");
++								if (ItemData.getInstance().getTemplate(itemId) != null)
++								{
++									VIRTUAL_ITEM_STATS.computeIfAbsent(indexMain, k -> new HashMap<>()).put(indexSub, new VirtualItemHolder(indexMain, slot, indexSub, itemId, enchant, costVISPoint));
++								}
+ 							}
+ 						}
+ 						
+@@ -138,6 +144,12 @@ public class VirtualItemData implements IXmlReader
+ 		return VIRTUAL_ITEMS.get(mainIndex);
+ 	}
+ 	
++	public VirtualItemHolder getVirtualItem(int mainIndex, int subIndex)
++	{
++		final Map<Integer, VirtualItemHolder> subs = VIRTUAL_ITEM_STATS.get(mainIndex);
++		return subs != null ? subs.get(subIndex) : null;
++	}
++	
+ 	/**
+ 	 * Retrieves the virtual item ID associated with a specified virtual item index.
+ 	 * @param mainIndex the unique index of the virtual item to retrieve the item ID for
